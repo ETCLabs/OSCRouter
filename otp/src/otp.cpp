@@ -38,9 +38,15 @@ bool FuzzyCompare(float a, float b)
   return !qFuzzyIsNull(b) && qFuzzyCompare(a, b);
 }
 
+void InitDataStream(QDataStream& st)
+{
+  st.setByteOrder(QDataStream::BigEndian);
+  st.setFloatingPointPrecision(QDataStream::SinglePrecision);
+}
+
 Version GetVersion()
 {
-  return {1, 0, 0, 4};
+  return {1, 0, 0, 5};
 }
 
 QString ModuleTypeText(ModuleType module_type)
@@ -591,7 +597,7 @@ bool Message::FromDatagram(const QByteArray& datagram)
     return false;  // invalid header
 
   QDataStream st(datagram);
-  st.setByteOrder(QDataStream::BigEndian);
+  InitDataStream(st);
   st.startTransaction();
   st.skipRawData(static_cast<int>(kHeader.size()));
 
@@ -979,7 +985,7 @@ bool Message::FromDatagramAdvert(QDataStream& st)
 bool Message::ToDatagram(QByteArray& datagram) const
 {
   QDataStream st(&datagram, QIODevice::WriteOnly | QIODevice::Truncate);
-  st.setByteOrder(QDataStream::BigEndian);
+  InitDataStream(st);
 
   st.writeRawData(kHeader.data(), static_cast<int>(kHeader.size()));
   switch (props_.type)
