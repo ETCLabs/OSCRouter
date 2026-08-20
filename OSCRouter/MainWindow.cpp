@@ -1190,7 +1190,8 @@ SettingsWidget::SettingsWidget(QSettings& settings, QWidget* parent /*= nullptr*
       case otp::ModuleType::kRot: moduleName = tr("Rotation"); break;
       case otp::ModuleType::kRotVelAccel: moduleName = tr("Rotation Vel/Accel"); break;
       case otp::ModuleType::kScale: moduleName = tr("Scale"); break;
-      case otp::ModuleType::kFrame: moduleName = tr("Reference Frame"); break;
+      case otp::ModuleType::kFrame: moduleName = tr("Frame"); break;
+      case otp::ModuleType::kEdgify: moduleName = tr("Edgify"); break;
       default: break;
     }
 
@@ -2668,7 +2669,8 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
                    "  /otp/<group>/<point>/<priority>/rot=x,y,z\n"
                    "  /otp/<group>/<point>/<priority>/rotVelAccel=velX,velY,velZ,accelX,accelY,accelZ\n"
                    "  /otp/<group>/<point>/<priority>/scale=x,y,z\n"
-                   "  /otp/<group>/<point>/<priority>/frame=x,y,z\n")
+                   "  /otp/<group>/<point>/<priority>/frame=x,y,z\n"
+                   "  /otp/<group>/<point>/<priority>/edgify=universe,address,distance\n")
                     .arg(otp::kMinSystemNumber)
                     .arg(otp::kMaxSystemNumber);
       }
@@ -2915,7 +2917,8 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
                    "  /otp/<group>/<point>/<priority>/rot=x,y,z\n"
                    "  /otp/<group>/<point>/<priority>/rotVelAccel=velX,velY,velZ,accelX,accelY,accelZ\n"
                    "  /otp/<group>/<point>/<priority>/scale=x,y,z\n"
-                   "  /otp/<group>/<point>/<priority>/frame=x,y,z\n")
+                   "  /otp/<group>/<point>/<priority>/frame=x,y,z\n"
+                   "  /otp/<group>/<point>/<priority>/edgify=universe,address,distance\n")
                     .arg(otp::kMinSystemNumber)
                     .arg(otp::kMaxSystemNumber);
 

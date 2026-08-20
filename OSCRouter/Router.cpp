@@ -1645,7 +1645,7 @@ void RouterThread::BuildOTP(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routes
 
   if (hasInput)
   {
-    otp::SystemSet systems;
+    otp::SystemNumberList systems;
 
     if (!m_Settings.otpModuleTypes.empty())
     {
@@ -1660,7 +1660,6 @@ void RouterThread::BuildOTP(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routes
     otpi.consumer.SetCallbacks(this);
     otpi.consumer.SetName(QLatin1String(VER_PRODUCTNAME_STR));
     otpi.consumer.SetModuleTypes(m_Settings.otpModuleTypes);
-    otpi.consumer.Init(m_Settings.otpIP);
     otpi.consumer.SetSystems(systems);
 
     otp::SystemList active_systems = otpi.consumer.GetSystems();
@@ -1677,7 +1676,6 @@ void RouterThread::BuildOTP(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routes
   {
     otpi.producer.SetCallbacks(this);
     otpi.producer.SetName(QLatin1String(VER_PRODUCTNAME_STR));
-    otpi.producer.Init(m_Settings.otpIP);
   }
 }
 
@@ -2862,6 +2860,21 @@ void RouterThread::SendOTP(OTPI& otpi, const sRouteDst& routeDst, EosPacket& osc
       point.modules.frame = refFrame;
     }
   }
+  else if (parts[5] == QLatin1String("edgify"))
+  {
+    int universe = 0;
+    int address = 0;
+    int distance = 0;
+    if (args[0].GetInt(universe) && args[1].GetInt(address) && args[2].GetInt(distance))
+    {
+      otp::Edgify edgify;
+      edgify.universe = universe;
+      edgify.address = address;
+      edgify.distance_measurement = distance;
+
+      point.modules.edgify = edgify;
+    }
+  }
 
   if (point.modules.empty())
   {
@@ -3246,7 +3259,22 @@ void RouterThread::MainLoop()
   MIDI midi;
   BuildMIDI(routesByMIDI, midi);
 
-  OTPI otpi;
+  otp::Network otpNetwork;
+  if (!m_Settings.otpIP.isEmpty())
+  {
+    QList<QNetworkInterface> ifaces = QNetworkInterface::allInterfaces();
+    for (QList<QNetworkInterface>::const_iterator iface_iter = ifaces.begin(); iface_iter != ifaces.end(); ++iface_iter)
+    {
+      const QNetworkInterface& iface = *iface_iter;
+      if (otp::Network::GetInterfaceAddr(iface) == m_Settings.otpIP)
+      {
+        otpNetwork.SetInterfaces({iface});
+        break;
+      }
+    }
+  }
+
+  OTPI otpi(otpNetwork);
   BuildOTP(routesByPort, routesBysACNUniverse, routesByArtNetUniverse, routesByMIDI, routesByOTP, otpi);
 
   if (!m_Settings.script.isEmpty())
@@ -3296,6 +3324,7 @@ void RouterThread::MainLoop()
     RecvMIDI(oscBundleParser, packetLogger, muteAll.incoming, muteAll.outgoing, sacn, artnet, midi, otpi, routesByMIDI, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads);
 
     // OTP input
+    otpNetwork.Tick();
     RecvOTP(oscBundleParser, packetLogger, muteAll.incoming, muteAll.outgoing, sacn, artnet, midi, otpi, routesByOTP, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads);
 
     // UDP input
@@ -3801,21 +3830,19 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
                            ROUTES_BY_PORT& routesByPort, DESTINATIONS_LIST& routingDestinationList, UDP_OUT_THREADS& udpOutThreads, TCP_SERVER_THREADS& tcpServerThreads,
                            TCP_CLIENT_THREADS& tcpClientThreads)
 {
-  otpi.consumer.Tick();
-
-  if (m_OTPRecv.systems.empty())
+  if (m_OTPRecv.empty())
     return;
 
   if (muteAllIncoming)
   {
-    m_OTPRecv.systems.clear();
+    m_OTPRecv.clear();
     return;
   }
 
   EosAddr addr;
   packetLogger.SetPrefix("OTP IN   ");
 
-  for (otp::SystemList::const_iterator sysIter = m_OTPRecv.systems.begin(); sysIter != m_OTPRecv.systems.end(); ++sysIter)
+  for (otp::SystemList::const_iterator sysIter = m_OTPRecv.begin(); sysIter != m_OTPRecv.end(); ++sysIter)
   {
     otp::SystemNumber systemNumber = sysIter->first;
     const otp::GroupList& groups = sysIter->second.groups;
@@ -3956,11 +3983,31 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
           }
         }
+
+        if (point.modules.edgify.has_value())
+        {
+          OSCPacketWriter osc(path + std::to_string(pointNumber) + "/" + std::to_string(point.priority) + "/edgify");
+          osc.AddInt32(point.modules.edgify->universe);
+          osc.AddInt32(point.modules.edgify->address);
+          osc.AddInt32(point.modules.edgify->distance_measurement);
+
+          size_t oscPacketSize = 0;
+          char* oscPacket = osc.Create(oscPacketSize);
+          if (oscPacket)
+          {
+            addr.port = systemNumber;
+            packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
+            EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            delete[] oscPacket;
+
+            ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
+          }
+        }
       }
     }
   }
 
-  m_OTPRecv.systems.clear();
+  m_OTPRecv.clear();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -4183,18 +4230,9 @@ void RouterThread::ConsumerCallback_ProducerChanged(otp::EndpointChange change, 
 {
   switch (change)
   {
-    case otp::EndpointChange::kAppeared:
-      ConsumerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("producer appeared, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString())));
-      break;
-
-    case otp::EndpointChange::kExpired:
-      ConsumerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("producer expired, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString())));
-      break;
-
-    case otp::EndpointChange::kUpdated:
-      ConsumerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("producer changed, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString())));
-      break;
-
+    case otp::EndpointChange::kAppeared: ConsumerCallback_Log(otp::LogMsg(QStringLiteral("producer appeared, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString()))); break;
+    case otp::EndpointChange::kExpired: ConsumerCallback_Log(otp::LogMsg(QStringLiteral("producer expired, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString()))); break;
+    case otp::EndpointChange::kUpdated: ConsumerCallback_Log(otp::LogMsg(QStringLiteral("producer changed, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(producer.toString()))); break;
     default: break;
   }
 }
@@ -4203,7 +4241,7 @@ void RouterThread::ConsumerCallback_ProducerChanged(otp::EndpointChange change, 
 
 void RouterThread::ConsumerCallback_PointChanged(otp::PointChange /*change*/, const otp::Frame& frame, const otp::Point& point)
 {
-  m_OTPRecv.systems[frame.system].groups[frame.group].points[frame.point] = point;
+  m_OTPRecv[frame.system].groups[frame.group].points[frame.point] = point;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -4219,18 +4257,9 @@ void RouterThread::ProducerCallback_ConsumerChanged(otp::EndpointChange change, 
 {
   switch (change)
   {
-    case otp::EndpointChange::kAppeared:
-      ProducerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("consumer appeared, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString())));
-      break;
-
-    case otp::EndpointChange::kExpired:
-      ProducerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("consumer expired, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString())));
-      break;
-
-    case otp::EndpointChange::kUpdated:
-      ProducerCallback_Log(otp::LogMsg(QtInfoMsg, QStringLiteral("consumer changed, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString())));
-      break;
-
+    case otp::EndpointChange::kAppeared: ProducerCallback_Log(otp::LogMsg(QStringLiteral("consumer appeared, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString()))); break;
+    case otp::EndpointChange::kExpired: ProducerCallback_Log(otp::LogMsg(QStringLiteral("consumer expired, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString()))); break;
+    case otp::EndpointChange::kUpdated: ProducerCallback_Log(otp::LogMsg(QStringLiteral("consumer changed, cid(%1), %2").arg(cid.toString(QUuid::WithoutBraces)).arg(consumer.toString()))); break;
     default: break;
   }
 }

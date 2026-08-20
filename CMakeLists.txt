@@ -10,7 +10,7 @@ set(CMAKE_SUPPRESS_REGENERATION ON)
 if(MSVC)
   add_compile_definitions(__WINDOWS_MM__)
   add_compile_options(/W4 /MP /wd4996)
-  set(ENV{QTDIR} "C:/Qt/6.10.2/msvc2022_64")
+  set(ENV{QTDIR} "C:/Qt/6.11.1/msvc2022_64")
 elseif(XCODE)
   add_compile_definitions(__MACOSX_CORE__)
   set(CMAKE_XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT "dwarf-with-dsym")
@@ -18,7 +18,7 @@ elseif(XCODE)
   set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE "Manual")
   set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "")
   set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3")
-  set(ENV{QTDIR} "$ENV{HOME}/Qt/6.10.2/macos")
+  set(ENV{QTDIR} "$ENV{HOME}/Qt/6.11.1/macos")
 endif()
 
 set(CMAKE_PREFIX_PATH "$ENV{QTDIR}")
@@ -30,6 +30,7 @@ include_directories(
   "."
   "OSCRouter"  
   "psn"
+  "otp/include"
   "sACN/ACN/StreamingACN/Client"
   "sACN/ACN/StreamingACN/Client/Src"
   "sACN/ACN/StreamingACN/Common"
@@ -50,7 +51,7 @@ file(GLOB HEADERS
   "OSCRouter/*.h"  
   "artnet/*.h"
   "psn/*.hpp"
-  "otp/otp.h"
+  "otp/include/otp/otp.h"
   "sACN/ACN/StreamingACN/Client/*.h"
   "sACN/ACN/StreamingACN/Client/Src/*.h"
   "sACN/ACN/StreamingACN/Common/*.h"
@@ -67,7 +68,7 @@ file(GLOB HEADERS
 file(GLOB SOURCES
   "OSCRouter/*.cpp"
   "artnet/*.c"
-  "otp/otp.cpp"
+  "otp/src/otp.cpp"
   "sACN/ACN/StreamingACN/Client/Src/*.cpp"
   "sACN/ACN/StreamingACN/Common/*.cpp"
   "sACN/ACN/StreamingACN/Server/Src/*.cpp"

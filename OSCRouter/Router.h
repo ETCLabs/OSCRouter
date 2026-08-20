@@ -575,6 +575,11 @@ protected:
 
   struct OTPI
   {
+    OTPI(otp::Network& network)
+      : consumer(network)
+      , producer(network)
+    {
+    }
     otp::Consumer consumer;
     otp::Producer producer;
   };
@@ -598,7 +603,7 @@ protected:
   psn::psn_encoder* m_PSNEncoder = nullptr;
   QElapsedTimer m_PSNEncoderTimer;
   sACNRecv m_sACNRecv;
-  otp::Data m_OTPRecv;
+  otp::SystemList m_OTPRecv;
 
   virtual void run();
   virtual void MainLoop();
