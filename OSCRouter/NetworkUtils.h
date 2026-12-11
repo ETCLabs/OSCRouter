@@ -94,6 +94,8 @@ enum class Protocol
 };
 
 bool ValidPort(Protocol protocol, unsigned short port);
+bool HasIP(Protocol protocol);
+bool HasInPath(Protocol protocol);
 
 ////////////////////////////////////////////////////////////////////////////////
 

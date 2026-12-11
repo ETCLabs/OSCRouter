@@ -173,6 +173,34 @@ bool ValidPort(Protocol protocol, unsigned short port)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+bool HasIP(Protocol protocol)
+{
+  switch (protocol)
+  {
+    case Protocol::kMIDI:
+    case Protocol::kOTP: return false;
+    default: break;
+  }
+
+  return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+bool HasInPath(Protocol protocol)
+{
+  switch (protocol)
+  {
+    case Protocol::ksACN:
+    case Protocol::kArtNet: return false;
+    default: break;
+  }
+
+  return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 unsigned char MSCCmdValue(MSCCmd cmd)
 {
   switch (cmd)

@@ -114,7 +114,9 @@
 
 #include "otp/otp.h"
 
+#include <unordered_map>
 #include <unordered_set>
+#include <optional>
 
 class EosTcp;
 
@@ -240,7 +242,7 @@ public:
   EosUdpInThread();
   virtual ~EosUdpInThread();
 
-  virtual void Start(const EosAddr& addr, QString multicastInterfaceIP, Protocol protocol, ItemStateTable::ID itemStateTableId, unsigned int reconnectDelayMS, bool mute);
+  virtual void Start(const EosAddr& addr, QString multicastInterfaceIP, Protocol protocol, ItemStateTable::ID itemStateTableId, unsigned int reconnectDelayMS, bool mute, bool levelChangesOnly);
   virtual void Stop();
   const EosAddr& GetAddr() const { return m_Addr; }
   Protocol GetProtocol() const { return m_Protocol; }
@@ -251,6 +253,26 @@ public:
   virtual void Mute(bool b) { m_Mute = b; }
 
 protected:
+  struct PSNTracker
+  {
+    std::optional<QVector3D> pos;
+    std::optional<QVector3D> speed;
+    std::optional<QVector3D> ori;
+    std::optional<QVector3D> accel;
+    std::optional<QVector3D> target_pos;
+    std::optional<float> status;
+    std::optional<uint64_t> timestamp;
+  };
+
+  typedef std::unordered_map<uint16_t, PSNTracker> PSNTrackerList;
+
+  struct PSN
+  {
+    psn::psn_decoder* decoder = nullptr;
+    std::optional<uint8_t> frame;
+    PSNTrackerList levelChanges;
+  };
+
   EosAddr m_Addr;
   QString m_MulticastInterfaceIP;
   Protocol m_Protocol = Protocol::kDefault;
@@ -262,9 +284,9 @@ protected:
   EosLog m_PrivateLog;
   RECV_Q m_Q;
   QRecursiveMutex m_Mutex;
-  psn::psn_decoder* m_PSNDecoder = nullptr;
-  std::optional<uint8_t> m_PSNFrame;
+  PSN m_PSN;
   bool m_Mute;
+  bool m_LevelChangesOnly;
 
   virtual void run();
   virtual void UpdateLog();

@@ -44,6 +44,22 @@
 
 #define EPSILLON 0.00001f
 
+namespace
+{
+bool FuzzyCompare(float a, float b)
+{
+  if (qFuzzyIsNull(a))
+    return qFuzzyIsNull(b);
+
+  return !qFuzzyIsNull(b) && qFuzzyCompare(a, b);
+}
+
+bool FuzzyCompare(const QVector3D& a, const QVector3D& b)
+{
+  return FuzzyCompare(a.x(), b.x()) && FuzzyCompare(a.y(), b.y()) && FuzzyCompare(a.z(), b.z());
+}
+}  // namespace
+
 uint16_t Router::GetDefaultPSNPort()
 {
   return psn::DEFAULT_UDP_PORT;
@@ -100,6 +116,7 @@ EosUdpInThread::EosUdpInThread()
   , m_State(ItemState::STATE_UNINITIALIZED)
   , m_ReconnectDelay(0)
   , m_Mute(false)
+  , m_LevelChangesOnly(false)
 {
 }
 
@@ -112,7 +129,7 @@ EosUdpInThread::~EosUdpInThread()
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void EosUdpInThread::Start(const EosAddr& addr, QString multicastInterfaceIP, Protocol protocol, ItemStateTable::ID itemStateTableId, unsigned int reconnectDelayMS, bool mute)
+void EosUdpInThread::Start(const EosAddr& addr, QString multicastInterfaceIP, Protocol protocol, ItemStateTable::ID itemStateTableId, unsigned int reconnectDelayMS, bool mute, bool levelChangesOnly)
 {
   Stop();
 
@@ -126,6 +143,7 @@ void EosUdpInThread::Start(const EosAddr& addr, QString multicastInterfaceIP, Pr
   AddItemStateTableId(itemStateTableId);
   m_ReconnectDelay = reconnectDelayMS;
   m_Mute = mute;
+  m_LevelChangesOnly = levelChangesOnly;
   m_Run = true;
   start();
 }
@@ -185,15 +203,15 @@ void EosUdpInThread::RecvPacket(const QHostAddress& host, const char* data, int 
 
 void EosUdpInThread::RecvPacketPSN(const QHostAddress& host, const char* data, int len, OSCParser& logParser, PacketLogger& packetLogger)
 {
-  if (!m_PSNDecoder->decode(data, static_cast<size_t>(len)))
+  if (!m_PSN.decoder->decode(data, static_cast<size_t>(len)))
     return;  // could not decode psn packet
 
-  if (m_PSNFrame.has_value() && m_PSNFrame.value() == m_PSNDecoder->get_data().header.frame_id)
+  if (m_PSN.frame.has_value() && m_PSN.frame.value() == m_PSN.decoder->get_data().header.frame_id)
     return;  // already recevied this psn frame
 
-  m_PSNFrame = m_PSNDecoder->get_data().header.frame_id;
+  m_PSN.frame = m_PSN.decoder->get_data().header.frame_id;
 
-  const psn::tracker_map& trackers = m_PSNDecoder->get_data().trackers;
+  const psn::tracker_map& trackers = m_PSN.decoder->get_data().trackers;
   for (psn::tracker_map::const_iterator trackerIter = trackers.begin(); trackerIter != trackers.end(); ++trackerIter)
   {
     const psn::tracker& tracker = trackerIter->second;
@@ -202,157 +220,268 @@ void EosUdpInThread::RecvPacketPSN(const QHostAddress& host, const char* data, i
     std::string completePath = path;
     OSCPacketWriter completeOSC;
     int count = 0;
+    PSNTrackerList::iterator levelChangesIter = m_PSN.levelChanges.end();
 
     if (tracker.is_pos_set())
     {
-      OSCPacketWriter osc(path + "/pos");
-      completePath += "/pos";
-      osc.AddFloat32(tracker.get_pos().x);
-      osc.AddFloat32(tracker.get_pos().y);
-      osc.AddFloat32(tracker.get_pos().z);
-      completeOSC.AddFloat32(tracker.get_pos().x);
-      completeOSC.AddFloat32(tracker.get_pos().y);
-      completeOSC.AddFloat32(tracker.get_pos().z);
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        QVector3D v(tracker.get_pos().x, tracker.get_pos().y, tracker.get_pos().z);
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.pos.has_value() && FuzzyCompare(levelChangesIter->second.pos.value(), v))
+          allowed = false;
+        else
+          levelChangesIter->second.pos = v;
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/pos");
+        completePath += "/pos";
+        osc.AddFloat32(tracker.get_pos().x);
+        osc.AddFloat32(tracker.get_pos().y);
+        osc.AddFloat32(tracker.get_pos().z);
+        completeOSC.AddFloat32(tracker.get_pos().x);
+        completeOSC.AddFloat32(tracker.get_pos().y);
+        completeOSC.AddFloat32(tracker.get_pos().z);
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
     if (tracker.is_speed_set())
     {
-      OSCPacketWriter osc(path + "/speed");
-      completePath += "/speed";
-      osc.AddFloat32(tracker.get_speed().x);
-      osc.AddFloat32(tracker.get_speed().y);
-      osc.AddFloat32(tracker.get_speed().z);
-      completeOSC.AddFloat32(tracker.get_speed().x);
-      completeOSC.AddFloat32(tracker.get_speed().y);
-      completeOSC.AddFloat32(tracker.get_speed().z);
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        QVector3D v(tracker.get_speed().x, tracker.get_speed().y, tracker.get_speed().z);
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.speed.has_value() && FuzzyCompare(levelChangesIter->second.speed.value(), v))
+          allowed = false;
+        else
+          levelChangesIter->second.speed = v;
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/speed");
+        completePath += "/speed";
+        osc.AddFloat32(tracker.get_speed().x);
+        osc.AddFloat32(tracker.get_speed().y);
+        osc.AddFloat32(tracker.get_speed().z);
+        completeOSC.AddFloat32(tracker.get_speed().x);
+        completeOSC.AddFloat32(tracker.get_speed().y);
+        completeOSC.AddFloat32(tracker.get_speed().z);
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
     if (tracker.is_ori_set())
     {
-      OSCPacketWriter osc(path + "/orientation");
-      completePath += "/orientation";
-      osc.AddFloat32(tracker.get_ori().x);
-      osc.AddFloat32(tracker.get_ori().y);
-      osc.AddFloat32(tracker.get_ori().z);
-      completeOSC.AddFloat32(tracker.get_ori().x);
-      completeOSC.AddFloat32(tracker.get_ori().y);
-      completeOSC.AddFloat32(tracker.get_ori().z);
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        QVector3D v(tracker.get_ori().x, tracker.get_ori().y, tracker.get_ori().z);
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.ori.has_value() && FuzzyCompare(levelChangesIter->second.ori.value(), v))
+          allowed = false;
+        else
+          levelChangesIter->second.ori = v;
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/orientation");
+        completePath += "/orientation";
+        osc.AddFloat32(tracker.get_ori().x);
+        osc.AddFloat32(tracker.get_ori().y);
+        osc.AddFloat32(tracker.get_ori().z);
+        completeOSC.AddFloat32(tracker.get_ori().x);
+        completeOSC.AddFloat32(tracker.get_ori().y);
+        completeOSC.AddFloat32(tracker.get_ori().z);
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
     if (tracker.is_accel_set())
     {
-      OSCPacketWriter osc(path + "/acceleration");
-      completePath += "/acceleration";
-      osc.AddFloat32(tracker.get_accel().x);
-      osc.AddFloat32(tracker.get_accel().y);
-      osc.AddFloat32(tracker.get_accel().z);
-      completeOSC.AddFloat32(tracker.get_accel().x);
-      completeOSC.AddFloat32(tracker.get_accel().y);
-      completeOSC.AddFloat32(tracker.get_accel().z);
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        QVector3D v(tracker.get_accel().x, tracker.get_accel().y, tracker.get_accel().z);
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.accel.has_value() && FuzzyCompare(levelChangesIter->second.accel.value(), v))
+          allowed = false;
+        else
+          levelChangesIter->second.accel = v;
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/acceleration");
+        completePath += "/acceleration";
+        osc.AddFloat32(tracker.get_accel().x);
+        osc.AddFloat32(tracker.get_accel().y);
+        osc.AddFloat32(tracker.get_accel().z);
+        completeOSC.AddFloat32(tracker.get_accel().x);
+        completeOSC.AddFloat32(tracker.get_accel().y);
+        completeOSC.AddFloat32(tracker.get_accel().z);
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
     if (tracker.is_target_pos_set())
     {
-      OSCPacketWriter osc(path + "/target");
-      completePath += "/target";
-      osc.AddFloat32(tracker.get_target_pos().x);
-      osc.AddFloat32(tracker.get_target_pos().y);
-      osc.AddFloat32(tracker.get_target_pos().z);
-      completeOSC.AddFloat32(tracker.get_target_pos().x);
-      completeOSC.AddFloat32(tracker.get_target_pos().y);
-      completeOSC.AddFloat32(tracker.get_target_pos().z);
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        QVector3D v(tracker.get_target_pos().x, tracker.get_target_pos().y, tracker.get_target_pos().z);
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.target_pos.has_value() && FuzzyCompare(levelChangesIter->second.target_pos.value(), v))
+          allowed = false;
+        else
+          levelChangesIter->second.target_pos = v;
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/target");
+        completePath += "/target";
+        osc.AddFloat32(tracker.get_target_pos().x);
+        osc.AddFloat32(tracker.get_target_pos().y);
+        osc.AddFloat32(tracker.get_target_pos().z);
+        completeOSC.AddFloat32(tracker.get_target_pos().x);
+        completeOSC.AddFloat32(tracker.get_target_pos().y);
+        completeOSC.AddFloat32(tracker.get_target_pos().z);
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
     if (tracker.is_status_set())
     {
-      OSCPacketWriter osc(path + "/status");
-      completePath += "/status";
-      osc.AddFloat32(tracker.get_status());
-      completeOSC.AddFloat32(tracker.get_status());
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.status.has_value() && FuzzyCompare(levelChangesIter->second.status.value(), tracker.get_status()))
+          allowed = false;
+        else
+          levelChangesIter->second.status = tracker.get_status();
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/status");
+        completePath += "/status";
+        osc.AddFloat32(tracker.get_status());
+        completeOSC.AddFloat32(tracker.get_status());
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
-    if (tracker.is_status_set())
+    if (tracker.is_timestamp_set())
     {
-      OSCPacketWriter osc(path + "/timestamp");
-      completePath += "/timestamp";
-      osc.AddUInt64(tracker.get_timestamp());
-      completeOSC.AddUInt64(tracker.get_timestamp());
-      size_t size = 0;
-      char* packet = osc.Create(size);
-      if (packet)
+      bool allowed = true;
+
+      if (m_LevelChangesOnly)
       {
-        if (size > 0)
+        if (levelChangesIter == m_PSN.levelChanges.end())
+          levelChangesIter = m_PSN.levelChanges.insert(std::pair(tracker.get_id(), PSNTracker())).first;
+        if (levelChangesIter->second.timestamp.has_value() && levelChangesIter->second.timestamp.value() == tracker.get_timestamp())
+          allowed = false;
+        else
+          levelChangesIter->second.timestamp = tracker.get_timestamp();
+      }
+
+      if (allowed)
+      {
+        OSCPacketWriter osc(path + "/timestamp");
+        completePath += "/timestamp";
+        osc.AddUInt64(tracker.get_timestamp());
+        completeOSC.AddUInt64(tracker.get_timestamp());
+        size_t size = 0;
+        char* packet = osc.Create(size);
+        if (packet)
         {
-          QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
-          ++count;
+          if (size > 0)
+          {
+            QueuePacket(host, packet, static_cast<int>(size), logParser, packetLogger);
+            ++count;
+          }
+          delete[] packet;
         }
-        delete[] packet;
       }
     }
 
@@ -392,8 +521,8 @@ void EosUdpInThread::run()
   m_PrivateLog.AddInfo(msg.toUtf8().constData());
   UpdateLog();
 
-  m_PSNDecoder = new psn::psn_decoder();
-  m_PSNFrame.reset();
+  m_PSN.decoder = new psn::psn_decoder();
+  m_PSN.frame.reset();
 
   EosTimer reconnectTimer;
 
@@ -446,7 +575,7 @@ void EosUdpInThread::run()
       msleep(10);
   }
 
-  delete m_PSNDecoder;
+  delete m_PSN.decoder;
 
   msg = QString("udp in %1:%2 thread ended").arg(m_Addr.ip).arg(m_Addr.port);
   m_PrivateLog.AddInfo(msg.toUtf8().constData());
@@ -1203,7 +1332,7 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
       {
         EosUdpInThread* thread = new EosUdpInThread();
         udpInThreads[route.src.addr.port] = thread;
-        thread->Start(route.src.addr, route.src.multicastInterfaceIP, route.src.protocol, route.srcItemStateTableId, m_ReconnectDelay, mute);
+        thread->Start(route.src.addr, route.src.multicastInterfaceIP, route.src.protocol, route.srcItemStateTableId, m_ReconnectDelay, mute, m_Settings.levelChangesOnly);
       }
       else
         threadIter->second->AddItemStateTableId(route.srcItemStateTableId);
@@ -3841,12 +3970,12 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
   }
 
   EosAddr addr;
-  packetLogger.SetPrefix("OTP IN   ");
-
   for (otp::SystemList::const_iterator sysIter = m_OTPRecv.begin(); sysIter != m_OTPRecv.end(); ++sysIter)
   {
     otp::SystemNumber systemNumber = sysIter->first;
     const otp::GroupList& groups = sysIter->second.groups;
+
+    packetLogger.SetPrefix(QStringLiteral("OTP IN   [%1] ").arg(systemNumber).toLatin1().constData());
 
     for (otp::GroupList::const_iterator groupIter = groups.begin(); groupIter != groups.end(); ++groupIter)
     {
@@ -4240,8 +4369,11 @@ void RouterThread::ConsumerCallback_ProducerChanged(otp::Change change, const QU
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void RouterThread::ConsumerCallback_PointChanged(otp::Change /*change*/, const otp::Frame& frame, const otp::Point& point)
+void RouterThread::ConsumerCallback_PointChanged(otp::Change change, const otp::Frame& frame, const otp::Point& point)
 {
+  if (change == otp::Change::kUnchanged && m_Settings.levelChangesOnly)
+    return;
+
   m_OTPRecv[frame.system].groups[frame.group].points[frame.point] = point;
 }
 

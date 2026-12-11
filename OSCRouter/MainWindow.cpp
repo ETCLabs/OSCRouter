@@ -1169,8 +1169,8 @@ SettingsWidget::SettingsWidget(QSettings& settings, QWidget* parent /*= nullptr*
   grid->addWidget(m_ArtNetInterface, row, 1);
   ++row;
 
-  QLabel* label = new QLabel(tr("sACN & Artnet: Level Changes Only"), base);
-  label->setToolTip(tr("Only act upon incoming sACN & ArtNet when a level in the universe changes"));
+  QLabel* label = new QLabel(tr("sACN, Artnet, PSN, OTP: Level Changes Only"), base);
+  label->setToolTip(tr("Only act upon incoming sACN, ArtNet, PSN, OTP when a level in the sACN/ArtNet Universe, PSN Tracker, or OTP point change"));
   grid->addWidget(label, row, 0);
   m_LevelChangesOnly = new QCheckBox(base);
   m_LevelChangesOnly->setToolTip(label->toolTip());
@@ -2321,10 +2321,22 @@ void RoutingWidget::UpdateEnableState()
 
     row.mute->setEnabled(e && i != lastRow);
     row.label->setEnabled(e);
-    row.inIP->setEnabled(e && protocol != Protocol::kMIDI && protocol != Protocol::kOTP);
+    if (!HasIP(protocol))
+    {
+      row.inIP->clear();
+      row.inIP->setEnabled(false);
+    }
+    else
+      row.inIP->setEnabled(e);
     row.inPort->setEnabled(e);
     row.inProtocol->setEnabled(e);
-    row.inPath->setEnabled(e && protocol != Protocol::ksACN && protocol != Protocol::kArtNet);
+    if (!HasInPath(protocol))
+    {
+      row.inPath->clear();
+      row.inPath->setEnabled(false);
+    }
+    else
+      row.inPath->setEnabled(e);
     row.inMin->setEnabled(e);
     row.inMax->setEnabled(e);
 
@@ -2332,7 +2344,13 @@ void RoutingWidget::UpdateEnableState()
 
     protocol = row.outProtocol->GetProtocol();
 
-    row.outIP->setEnabled(e && protocol != Protocol::kMIDI && protocol != Protocol::kOTP);
+    if (!HasIP(protocol))
+    {
+      row.outIP->clear();
+      row.outIP->setEnabled(false);
+    }
+    else
+      row.outIP->setEnabled(e);
     row.outPort->setEnabled(e);
     row.outProtocol->setEnabled(e);
     row.outPath->setEnabled(e);
@@ -2433,11 +2451,23 @@ void RoutingWidget::onInProtocolChanged(size_t row, Protocol protocol)
   Protocol inProtocol = r.inProtocol->GetProtocol();
   Protocol outProtocol = r.outProtocol->GetProtocol();
 
-  r.inIP->setEnabled(r.enable->isChecked() && inProtocol != Protocol::kMIDI && inProtocol != Protocol::kOTP);
+  if (!HasIP(inProtocol))
+  {
+    r.inIP->clear();
+    r.inIP->setEnabled(false);
+  }
+  else
+    r.inIP->setEnabled(r.enable->isChecked());
   r.inIP->setToolTip(GetHelpText(Col::kInIP, inProtocol, outProtocol, /*script*/ false));
   r.inPort->setToolTip(GetHelpText(Col::kInPort, inProtocol, outProtocol, /*script*/ false));
   r.inPath->setToolTip(GetHelpText(Col::kInPath, inProtocol, outProtocol, /*script*/ false));
-  r.inPath->setEnabled(r.enable->isChecked() && inProtocol != Protocol::ksACN && inProtocol != Protocol::kArtNet);
+  if (!HasInPath(inProtocol))
+  {
+    r.inPath->clear();
+    r.inPath->setEnabled(r.enable->isChecked());
+  }
+  else
+    r.inPath->setEnabled(r.enable->isChecked());
 
   if (inProtocol == Protocol::kPSN)
   {
@@ -2458,7 +2488,13 @@ void RoutingWidget::onOutProtocolChanged(size_t row, Protocol protocol)
   Protocol inProtocol = r.inProtocol->GetProtocol();
   Protocol outProtocol = r.outProtocol->GetProtocol();
 
-  r.outIP->setEnabled(r.enable->isChecked() && outProtocol != Protocol::kMIDI && outProtocol != Protocol::kOTP);
+  if (!HasIP(outProtocol))
+  {
+    r.outIP->clear();
+    r.outIP->setEnabled(false);
+  }
+  else
+    r.outIP->setEnabled(r.enable->isChecked());
   r.outIP->setToolTip(GetHelpText(Col::kOutIP, inProtocol, outProtocol, /*script*/ false));
   r.outPort->setToolTip(GetHelpText(Col::kOutPort, inProtocol, outProtocol, /*script*/ false));
   r.outPath->setToolTip(GetHelpText(Col::kOutPath, inProtocol, outProtocol, /*script*/ false));

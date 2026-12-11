@@ -79,7 +79,7 @@ QString DatagramText(const QByteArray& datagram, int limit = 32)
 
 Version GetVersion()
 {
-  return {1, 0, 0, 18};
+  return {1, 0, 0, 19};
 }
 
 QString ModuleTypeText(ModuleType module_type)
@@ -2522,7 +2522,7 @@ void Producer::HandleAdvert(const Message& request, const QHostAddress& addr)
 
       if (consumer.name != request.name)
       {
-        consumer.name == request.name;
+        consumer.name = request.name;
 
         if (change == Change::kUnchanged)
           change = Change::kUpdated;
