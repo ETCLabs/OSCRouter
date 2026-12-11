@@ -7,7 +7,6 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace otp
 {
@@ -27,22 +26,13 @@ constexpr int kTransformDataLossTimeout = 7500;  // ms
 constexpr int kAdvertDataLossTimeout = 30000;    // ms
 constexpr SystemNumber kMinSystemNumber = 1;
 constexpr SystemNumber kMaxSystemNumber = 200;
-constexpr int32_t kEdgifyFixtureTypeAnthem = 1;
 
-enum class PointChange
-{
-  kNone,  // received a new point, but it did not change
-  kSystemAppeared,
-  kGroupAppeared,
-  kPointAppeared,
-  kPointUpdated
-};
-
-enum class EndpointChange
+enum class Change
 {
   kAppeared,
   kExpired,
-  kUpdated
+  kUpdated,
+  kUnchanged  // received a point, but only the received time changed
 };
 
 struct Vector3
@@ -94,25 +84,70 @@ struct VelAccel
   bool operator!=(const VelAccel& other) const { return !operator==(other); }
 };
 
-struct Edgify
+enum class ETCFixtureType
 {
-  int32_t fixture_type = 0;
-  int32_t version = 0;
-  int32_t rdm_uid = 0;
-  int32_t address = 0;
-  int32_t universe = 0;
+  kUnknown = 0,
+  kAnthem
+};
+
+enum class ETCFixtureMode
+{
+  kUnknown = 0,
+  kRGB,
+  kDirect,
+  kEnhanced,
+  kHSIC,
+  kCompact
+};
+
+enum class ETCDataSource
+{
+  kUnknown = 0,
+  kInternal,
+  kDMX,
+  ksACN,
+  kArtNet,
+  kMultiverse
+};
+
+struct ETCEdgify
+{
+  ETCFixtureType fixture_type = ETCFixtureType::kUnknown;
+  uint32_t version = 0;
+  uint64_t rdm_uid = 0;
+  uint16_t address = 0;
+  uint16_t universe = 0;
   float pan = 0;
   float tilt = 0;
-  int32_t focus_equivalent_dmx = 0;
-  int32_t zoom_equivalent_dmx = 0;
-  int32_t focus_dmx_loopback = 0;
-  int32_t zoom_dmx_loopback = 0;
-  int32_t distance_measurement = 0;
-  int32_t distance_uncertainty = 0;
-  int32_t status = 0;
+  uint16_t edge_equivalent_dmx = 0;
+  uint16_t zoom_equivalent_dmx = 0;
+  uint16_t edge_dmx_loopback = 0;
+  uint16_t zoom_dmx_loopback = 0;
+  uint32_t distance_measurement = 0;  // cm
+  uint32_t distance_uncertainty = 0;  // cm
+  uint32_t status = 0;
 
-  bool operator==(const Edgify& other) const;
-  bool operator!=(const Edgify& other) const { return !operator==(other); }
+  bool operator==(const ETCEdgify& other) const;
+  bool operator!=(const ETCEdgify& other) const { return !operator==(other); }
+};
+
+struct ETCFixtureInfo
+{
+  ETCFixtureMode fixture_mode = ETCFixtureMode::kUnknown;
+  uint16_t footprint = 0;
+  uint16_t address = 0;
+  uint16_t universe = 0;
+  ETCDataSource data_source = ETCDataSource::kUnknown;
+  QString data_source_label;
+  uint32_t serial = 0;
+  uint8_t version_major = 0;
+  uint8_t version_minor = 0;
+  uint8_t version_patch = 0;
+  uint16_t version_build = 0;
+  uint8_t version_flag = 0;
+
+  bool operator==(const ETCFixtureInfo& other) const;
+  bool operator!=(const ETCFixtureInfo& other) const { return !operator==(other); }
 };
 
 struct Frame
@@ -137,13 +172,17 @@ typedef std::chrono::time_point<std::chrono::steady_clock> Timepoint;
 
 enum class ModuleType
 {
+  // Standard
   kPos = 0,
   kPosVelAccel,
   kRot,
   kRotVelAccel,
   kScale,
   kFrame,
-  kEdgify,
+
+  // ETC
+  kETCEdgify,
+  kETCFixtureInfo,
 
   kCount
 };
@@ -163,6 +202,7 @@ typedef std::set<QString> AddrList;
 
 QString ModuleTypeText(ModuleType module_type);
 QString ModuleTypesText(const ModuleTypeList& module_types);
+QString AddrListText(const AddrList& addrs);
 
 struct Modules
 {
@@ -172,17 +212,15 @@ struct Modules
   std::optional<VelAccel> rot_vel_accel;  // thousandths of a decimal degree/sec
   std::optional<Vector3> scale;           // unitless millionths
   std::optional<Frame> frame;
-  std::optional<Edgify> edgify;
+  std::optional<ETCEdgify> etcEdgify;
+  std::optional<ETCFixtureInfo> etcFixtureInfo;
 
-  bool operator==(const Modules& other) const
-  {
-    return pos == other.pos && pos_vel_accel == other.pos_vel_accel && rot == other.rot && rot_vel_accel == other.rot_vel_accel && scale == other.scale && frame == other.frame &&
-           edgify == other.edgify;
-  }
+  bool operator==(const Modules& other) const;
   bool operator!=(const Modules& other) const { return !operator==(other); }
-  bool empty() const { return !pos.has_value() && !pos_vel_accel.has_value() && !rot.has_value() && !rot_vel_accel.has_value() && !scale.has_value() && !frame.has_value() && !edgify.has_value(); }
+  bool empty() const;
   QString toString() const;
   void applyFilter(const ModuleTypeList& module_types);
+  bool appendTypes(ModuleTypeList& module_types) const;
 };
 
 struct Point
@@ -191,13 +229,16 @@ struct Point
   TimestampNumber timestamp = 0;
   Modules modules;
   QString name;
+  QUuid cid;  // Consumer: owner of point based on priority/expiration
 
-  QUuid cid;                                              // Consumer: owner of point based on priority/expiration
-  Timepoint received = std::chrono::steady_clock::now();  // Consumer: point received for expiraton
+  // not compared in equals
+  Timepoint received = std::chrono::steady_clock::now();  // Consumer/Discovery: point received for expiraton
+  bool expired = false;                                   // Consumer: track expired state
 
-  bool operator==(const Point& other) const { return priority == other.priority && timestamp == other.timestamp && modules == other.modules && name == other.name && cid == other.cid; }
-  bool operator!=(const Point& other) const { return !operator==(other); }
-  bool isExpired() const;
+  bool equals(const Point& other) const { return priority == other.priority && timestamp == other.timestamp && modules == other.modules && name == other.name && cid == other.cid; }
+
+  bool isTransformExpired() const;
+  bool isAdvertExpired() const;
   QString toString() const;
 };
 
@@ -217,11 +258,13 @@ struct System
   GroupList groups;
   Timepoint received = std::chrono::steady_clock::now();  // Discovery: system recevied for expiration
 
-  bool isExpired() const;
+  bool isAdvertExpired() const;
 };
 
 typedef std::map<SystemNumber, System> SystemList;
 typedef std::set<SystemNumber> SystemNumberList;
+
+QString SystemListText(const SystemList& systems);
 
 struct Endpoint
 {
@@ -230,7 +273,7 @@ struct Endpoint
   ModuleTypeList module_types;
   Timepoint received = std::chrono::steady_clock::now();
 
-  bool isExpired() const;
+  bool isAdvertExpired() const;
   QString toString() const;
   bool insertAddr(const QString& addr) { return !addr.isEmpty() && addrs.insert(addr).second; }
 };
@@ -255,71 +298,6 @@ struct LogMsg
     , text(log_text)
   {
   }
-};
-
-class Network
-{
-public:
-  class Callbacks
-  {
-  public:
-    virtual void NetworkCallback_Log(const LogMsg& msg) = 0;
-  };
-
-  class Node
-  {
-  public:
-    Node(Network& network);
-    virtual ~Node();
-    virtual void Tick() = 0;
-    virtual void Recv(const QHostAddress& addr, const QByteArray& datagram) = 0;
-
-    void JoinAdvertMulticastGroup(bool b) { network_.JoinMulticastGroup(this, MulticastAdvertIP(), b); }
-    void JoinSystemMulticastGroup(SystemNumber system, bool b) { network_.JoinMulticastGroup(this, MulticastTransformIP(system), b); }
-
-  protected:
-    Network& network_;
-  };
-
-  typedef std::vector<QNetworkInterface> InterfaceList;
-
-  Network() = default;
-  ~Network();
-
-  Callbacks* GetCallbacks() const { return callbacks_; }
-  void SetCallbacks(Callbacks* callbacks) { callbacks_ = callbacks; }
-  void Tick(qint64 timeout = 10);
-  void RegisterNode(Node* node, bool b);
-  void JoinMulticastGroup(Node* node, const QString& addr, bool b);
-  void Send(const QByteArray& datagram, const QHostAddress& addr);
-  const InterfaceList& GetInterfaces() const { return ifaces_; }
-  void SetInterfaces(const InterfaceList& ifaces);
-  void NetworkChanged();
-  void Log(const QString& text, QtMsgType type = QtInfoMsg);
-
-  static QString MulticastTransformIP(SystemNumber system) { return QLatin1String("239.159.1.") + QString::number(system); }
-  static QString MulticastAdvertIP() { return QLatin1String("239.159.2.1"); }
-  static QString InterfaceDescription(const QNetworkInterface& iface);
-  static QString GetInterfaceAddr(const QNetworkInterface& iface);
-
-private:
-  typedef std::map<QString, InterfaceList> MulticastJoinsList;
-  typedef std::unordered_map<Node*, AddrList> NodeList;
-  typedef std::shared_ptr<QUdpSocket> UdpSocket;
-  typedef std::vector<UdpSocket> SocketList;
-
-  Callbacks* callbacks_ = nullptr;
-  UdpSocket recv_sock_;    // single recv socket for all incoming datagrams on kPort (including both multicast and unicast discovery replies)
-  SocketList send_socks_;  // send multicast replies on all interfaces
-  NodeList nodes_;
-  MulticastJoinsList joins_;
-  QByteArray datagram_;
-  std::optional<QAbstractSocket::SocketError> write_error_;
-  InterfaceList ifaces_;
-
-  void UpdateMulticastJoins();
-  bool DidJoin(const QString& addr, const QNetworkInterface& iface) const;
-  void AddSendSockets(const InterfaceList& ifaces);
 };
 
 class Message
@@ -351,35 +329,55 @@ public:
     AdvertType type = AdvertType::kUnknown;
     Op op = Op::kRequest;
     ModuleTypeList module_types;
+
+    QString toString() const;
   };
 
-  struct Props
+  struct SeqTime
   {
-    Type type = Type::kUnknown;
-    QUuid cid;
     FolioNumber folio = 0;
     PageNumber page = 0;
-    PageNumber last_page = 0;
-    QString name;
-    Advert advert;
-    SystemList systems;
+    QElapsedTimer timer;
   };
 
-  Message() = default;
-  Message(const Props& props);  // allow non-explicit
-  const Props& GetProps() const { return props_; }
-  void SetProps(const Props& props) { props_ = props; }
+  struct Sequence
+  {
+    typedef std::unordered_map<SystemNumber, SeqTime> SystemSequenceList;
+
+    SystemSequenceList transform;
+    SeqTime advert_module;
+    SeqTime advert_name;
+    SeqTime advert_system;
+  };
+
+  typedef std::map<QUuid, Sequence> SequenceList;
+
+  Type type = Type::kUnknown;
+  QUuid cid;
+  FolioNumber folio = 0;
+  PageNumber page = 0;
+  PageNumber last_page = 0;
+  QString name;
+  Advert advert;
+  SystemList systems;
+
+  void Clear() { *this = Message(); }
   bool FromDatagram(const QByteArray& datagram);
   bool ToDatagram(QByteArray& datagram) const;
+  void Increment(SequenceList& seqs);
+  bool Validate(SequenceList& seqs) const;
+  QString toString() const;
 
+  static bool HasOTPHeader(const QByteArray& datagram);
   static QByteArray ToProtocolString(const QString& str);
   static QString FromProtocolString(const QByteArray& str);
+  static QString TypeName(Type type);
+  static QString AdvertTypeName(AdvertType type);
+  static QString OpName(Op op);
 
 private:
-  Props props_;
-
-  bool FromDatagramTransform(QDataStream& st);
-  bool FromDatagramAdvert(QDataStream& st);
+  bool FromDatagramTransform(QDataStream& st, qint64 end_pos);
+  bool FromDatagramAdvert(QDataStream& st, qint64 end_pos);
   bool ToDatagramTransform(QDataStream& st) const;
   bool ToDatagramTransformPoint(QDataStream& st, GroupNumber group_number, PointNumber point_number, const Point& point) const;
   bool ToDatagramTransformModule(QDataStream& st, const Modules& modules, ModuleType module_type) const;
@@ -391,13 +389,116 @@ private:
   static bool WriteLength(QDataStream& st, int64_t pos);
 };
 
+class Network
+{
+public:
+  class Callbacks
+  {
+  public:
+    virtual void NetworkCallback_Log(const LogMsg& msg) = 0;
+  };
+
+  class Node
+  {
+  public:
+    Node(const QString& name, Network& network);
+    virtual ~Node();
+    const QString& GetNodeName() const { return name_; }
+    virtual void Tick() = 0;
+    virtual void Recv(const QHostAddress& addr, const Message& message) = 0;
+
+    void JoinAdvertMulticastGroup(bool b) { network_.JoinMulticastGroup(this, MulticastAdvertIP(), b); }
+    void JoinSystemMulticastGroup(SystemNumber system, bool b) { network_.JoinMulticastGroup(this, MulticastTransformIP(system), b); }
+
+  protected:
+    QString name_;
+    Network& network_;
+  };
+
+  struct Options
+  {
+    bool log_recv = false;
+    bool log_send = false;
+    bool drop_out_of_sequence = true;
+  };
+
+  typedef std::vector<QNetworkInterface> InterfaceList;
+
+  Network() = default;
+  ~Network();
+
+  Callbacks* GetCallbacks() const { return callbacks_; }
+  void SetCallbacks(Callbacks* callbacks) { callbacks_ = callbacks; }
+  void Tick(qint64 timeout = 10);
+  void Recv(const QHostAddress& addr, const QByteArray& datagram);
+  void RegisterNode(Node* node, bool b);
+  void JoinMulticastGroup(Node* node, const QString& addr, bool b);
+  void Send(Message& message, const QHostAddress& addr);
+  const InterfaceList& GetInterfaces() const { return ifaces_; }
+  void SetInterfaces(const InterfaceList& ifaces);
+  const Options& GetOptions() const { return options_; }
+  void SetOptions(const Options& options) { options_ = options; }
+  void NetworkChanged();
+  void Log(const QString& text, QtMsgType type = QtInfoMsg);
+  void LogState();
+
+  static QString MulticastTransformIP(SystemNumber system) { return QLatin1String("239.159.1.") + QString::number(system); }
+  static QString MulticastAdvertIP() { return QLatin1String("239.159.2.1"); }
+  static QString InterfaceDescription(const QNetworkInterface& iface);
+  static QString InterfaceListDescription(const InterfaceList& ifaces);
+  static QString GetInterfaceAddr(const QNetworkInterface& iface);
+
+private:
+  typedef std::map<QString, InterfaceList> MulticastJoinsList;
+  typedef std::unordered_map<Node*, AddrList> NodeList;
+  typedef std::shared_ptr<QUdpSocket> UdpSocket;
+
+  struct BoundSocket
+  {
+    QString addr;
+    UdpSocket sock;
+  };
+
+  struct Retry
+  {
+  public:
+    void reset() { timer.invalidate(); }
+    bool retry();
+    int getAttempt() const { return attempt; }
+
+  private:
+    QElapsedTimer timer;
+    int attempt = 0;
+  };
+
+  typedef std::vector<BoundSocket> SocketList;
+
+  Callbacks* callbacks_ = nullptr;
+  UdpSocket recv_sock_;  // single recv socket for all incoming datagrams on kPort (including both multicast and unicast discovery replies)
+  Retry recv_retry_;
+  SocketList send_socks_;  // send multicast replies on all interfaces
+  NodeList nodes_;
+  MulticastJoinsList joins_;
+  QByteArray send_datagram_;
+  QByteArray recv_datagram_;
+  std::optional<QAbstractSocket::SocketError> write_error_;
+  InterfaceList ifaces_;
+  Options options_;
+  Message::SequenceList send_seqs_;
+  Message::SequenceList recv_seqs_;
+
+  void UpdateMulticastJoins();
+  bool DidJoin(const QString& addr, const QNetworkInterface& iface) const;
+  void AddSendSockets(const InterfaceList& ifaces);
+};
+
 class Discovery : public Network::Node
 {
 public:
   class Callbacks
   {
   public:
-    virtual void DiscoveryCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Discovered& producer) = 0;
+    virtual void DiscoveryCallback_ProducerChanged(Change change, const QUuid& cid, const Discovered& producer) = 0;
     virtual void DiscoveryCallback_Log(const LogMsg& msg) = 0;
   };
 
@@ -416,23 +517,21 @@ public:
   Mode GetMode() const { return mode_; }
   void SetMode(Mode mode) { mode_ = mode; }
   const QString& GetName() const { return props_.name; }
-  void SetName(const QString& name);
+  void SetName(const QString& name) { props_.name = name; }
   const QUuid& GetCID() const { return props_.cid; }
-  void SetCID(const QUuid& cid);
+  void SetCID(const QUuid& cid) { props_.cid = cid; }
   void Tick() override;
-  void Recv(const QHostAddress& addr, const QByteArray& datagram) override;
+  void Recv(const QHostAddress& addr, const Message& message) override;
   void Log(const QString& text, QtMsgType type = QtInfoMsg);
+  void LogState();
 
 private:
   Mode mode_ = Mode::kSystemNumbers;
   Callbacks* callbacks_ = nullptr;
-  Message::Props props_;
+  Message props_;
   QElapsedTimer advert_timer_;
-  QByteArray advert_systems_;
-  QByteArray advert_names_;
   DiscoveredList producers_;
 
-  void UpdateAdvertDatagrams();
   void TickSend();
   void TickExpiry();
   void AddProducer(const QHostAddress& addr, const Message& message);
@@ -444,8 +543,8 @@ public:
   class Callbacks
   {
   public:
-    virtual void ConsumerCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Endpoint& producer) = 0;
-    virtual void ConsumerCallback_PointChanged(PointChange change, const Frame& frame, const Point& point) = 0;
+    virtual void ConsumerCallback_ProducerChanged(Change change, const QUuid& cid, const Endpoint& producer) = 0;
+    virtual void ConsumerCallback_PointChanged(Change change, const Frame& frame, const Point& point) = 0;
     virtual void ConsumerCallback_Log(const LogMsg& msg) = 0;
   };
 
@@ -455,33 +554,28 @@ public:
   void SetCallbacks(Callbacks* callbacks) { callbacks_ = callbacks; }
   const EndpointList& GetProducers() const { return producers_; }
   const QString& GetName() const { return props_.name; }
-  void SetName(const QString& name);
+  void SetName(const QString& name) { props_.name = name; }
   const ModuleTypeList& GetModuleTypes() const { return props_.advert.module_types; }
-  void SetModuleTypes(const ModuleTypeList& module_types);
+  void SetModuleTypes(const ModuleTypeList& module_types) { props_.advert.module_types = module_types; }
   const QUuid& GetCID() const { return props_.cid; }
-  void SetCID(const QUuid& cid);
+  void SetCID(const QUuid& cid) { props_.cid = cid; }
   const SystemList& GetSystems() const { return systems_; }
   void SetSystems(const SystemNumberList& systems);
   void Tick() override;
-  void Recv(const QHostAddress& addr, const QByteArray& datagram) override;
+  void Recv(const QHostAddress& addr, const Message& message) override;
   void Log(const QString& text, QtMsgType type = QtInfoMsg);
+  void LogState();
 
 private:
-  struct Advert
-  {
-    QElapsedTimer timer;
-    QByteArray datagram;
-  };
-
   Callbacks* callbacks_ = nullptr;
-  Message::Props props_;
-  Advert advert_;
+  Message props_;
+  QElapsedTimer advert_timer_;
   SystemList systems_;
   EndpointList producers_;
 
   void TickAdvert();
-  void UpdateAdvertDatagram();
   void TickProducers();
+  void TickPoints();
   void AddProducer(const Message& message, const QHostAddress& addr);
   void MergeTransform(const Message& message);
 };
@@ -492,7 +586,7 @@ public:
   class Callbacks
   {
   public:
-    virtual void ProducerCallback_ConsumerChanged(EndpointChange change, const QUuid& cid, const Endpoint& consumer) = 0;
+    virtual void ProducerCallback_ConsumerChanged(Change change, const QUuid& cid, const Endpoint& consumer) = 0;
     virtual void ProducerCallback_Log(const LogMsg& msg) = 0;
   };
 
@@ -506,20 +600,20 @@ public:
   void SetName(const QString& name) { props_.name = name; }
   const QUuid& GetCID() const { return props_.cid; }
   const SystemList& GetPoints() const { return props_.systems; }
-  PointChange SetPoint(const Frame& frame, const Point& point);
+  Change SetPoint(const Frame& frame, const Point& point);
   bool RemovePoint(const Frame& frame);
   bool RemoveAllPoints();
   void Tick() override;
-  void Recv(const QHostAddress& addr, const QByteArray& datagram) override;
+  void Recv(const QHostAddress& addr, const Message& message) override;
   void Log(const QString& text, QtMsgType type = QtInfoMsg);
+  void LogState();
 
 private:
   Callbacks* callbacks_ = nullptr;
   EndpointList consumers_;
   ModuleTypeList mods_;  // global module types all consumers are interested in
-  Message::Props props_;
+  Message props_;
   QElapsedTimer resend_;
-  QByteArray datagram_;
 
   void TickConsumers();
   void TickResend();

@@ -200,6 +200,7 @@ bool LogWidget::event(QEvent* event)
   switch (event->type())
   {
     case QEvent::FontChange: UpdateFont(); break;
+    default: break;
   }
 
   return QWidget::event(event);

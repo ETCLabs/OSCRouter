@@ -67,14 +67,14 @@ void FileUtils::GetItemsFromQuotedString(const QString& str, QStringList& items)
 {
   items.clear();
 
-  int len = str.size();
-  int index = 0;
+  qsizetype len = str.size();
+  qsizetype index = 0;
   bool quoted = false;
-  for (int i = 0; i <= len; i++)
+  for (qsizetype i = 0; i <= len; i++)
   {
     if (i >= len || (str[i] == QChar(',') && !quoted))
     {
-      int itemLen = (i - index);
+      qsizetype itemLen = (i - index);
       if (itemLen > 0)
       {
         QString item(str.mid(index, itemLen).trimmed());
@@ -459,6 +459,8 @@ const QIcon& RoutingCheckBox::GetIcon(Style checkBoxStyle, bool checked)
         return iconUnchecked;
       }
     }
+
+    default: break;
   }
 
   if (checked)
@@ -743,6 +745,7 @@ TcpWidget::TcpWidget(QWidget* parent /*= nullptr*/)
     {
       case Col::kLabel:
       case Col::kIP: m_Cols->setStretchFactor(i, 3); break;
+      default: break;
     }
   }
 
@@ -774,6 +777,7 @@ QString TcpWidget::HeaderForCol(Col col)
     case Col::kFraming: return tr("Framing");
     case Col::kIP: return tr("IP");
     case Col::kPort: return tr("Port");
+    default: break;
   }
 
   return QString();
@@ -1191,7 +1195,7 @@ SettingsWidget::SettingsWidget(QSettings& settings, QWidget* parent /*= nullptr*
       case otp::ModuleType::kRotVelAccel: moduleName = tr("Rotation Vel/Accel"); break;
       case otp::ModuleType::kScale: moduleName = tr("Scale"); break;
       case otp::ModuleType::kFrame: moduleName = tr("Frame"); break;
-      case otp::ModuleType::kEdgify: moduleName = tr("Edgify"); break;
+      case otp::ModuleType::kETCEdgify: moduleName = tr("ETC Edgify"); break;
       default: break;
     }
 
@@ -1560,6 +1564,7 @@ QString ProtocolComboBox::ProtocolName(Protocol protocol)
     case Protocol::kArtNet: return tr("ArtNet");
     case Protocol::kMIDI: return tr("MIDI");
     case Protocol::kOTP: return tr("OTP");
+    default: break;
   }
 
   return tr("Unknown(%1)").arg(static_cast<int>(protocol));
@@ -1664,6 +1669,8 @@ RoutingWidget::RoutingWidget(QWidget* parent /*= nullptr*/)
 
       case Col::kInPath:
       case Col::kOutPath: m_Cols->setStretchFactor(i, 8); break;
+
+      default: break;
     }
   }
 
@@ -1715,6 +1722,8 @@ QString RoutingWidget::HeaderForCol(Col col)
     case Col::kOutMax: return tr("Max");
 
     case Col::kOutScript: return tr("JS");
+
+    default: break;
   }
 
   return QString();
@@ -2670,7 +2679,7 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
                    "  /otp/<group>/<point>/<priority>/rotVelAccel=velX,velY,velZ,accelX,accelY,accelZ\n"
                    "  /otp/<group>/<point>/<priority>/scale=x,y,z\n"
                    "  /otp/<group>/<point>/<priority>/frame=x,y,z\n"
-                   "  /otp/<group>/<point>/<priority>/edgify=universe,address,distance\n")
+                   "  /otp/<group>/<point>/<priority>/etcEdgify=universe,address,distance\n")
                     .arg(otp::kMinSystemNumber)
                     .arg(otp::kMaxSystemNumber);
       }
@@ -2918,7 +2927,7 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
                    "  /otp/<group>/<point>/<priority>/rotVelAccel=velX,velY,velZ,accelX,accelY,accelZ\n"
                    "  /otp/<group>/<point>/<priority>/scale=x,y,z\n"
                    "  /otp/<group>/<point>/<priority>/frame=x,y,z\n"
-                   "  /otp/<group>/<point>/<priority>/edgify=universe,address,distance\n")
+                   "  /otp/<group>/<point>/<priority>/etcEdgify=universe,address,distance\n")
                     .arg(otp::kMinSystemNumber)
                     .arg(otp::kMaxSystemNumber);
 
@@ -2975,6 +2984,8 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
                "Click the [?] button for advanced examples & options");
       }
     }
+
+    default: break;
   }
 
   return text;

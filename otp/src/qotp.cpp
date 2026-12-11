@@ -7,12 +7,13 @@ QNetwork::QNetwork(QObject* parent /*= nullptr*/)
 {
   network_.SetCallbacks(this);
   ticker_.setSingleShot(true);
-  connect(&ticker_, &QTimer::timeout, this, &QNetwork::tick);
+  connect(&ticker_, &QTimer::timeout, this, &QNetwork::onTick, Qt::DirectConnection);
 }
 
-void QNetwork::tick()
+void QNetwork::onTick()
 {
   network_.Tick();
+  emit tick();
   ticker_.start(10);
 }
 
@@ -28,13 +29,14 @@ QDiscovery::QDiscovery(QNetwork& parent, Discovery::Mode mode, const QString& na
   discovery_.SetCallbacks(this);
 }
 
-void QDiscovery::DiscoveryCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Discovered& producer)
+void QDiscovery::DiscoveryCallback_ProducerChanged(Change change, const QUuid& cid, const Discovered& producer)
 {
   switch (change)
   {
-    case EndpointChange::kAppeared: emit producerAppeared(cid, producer); break;
-    case EndpointChange::kExpired: emit producerExpired(cid, producer); break;
-    case EndpointChange::kUpdated: emit producerChanged(cid, producer); break;
+    case Change::kAppeared: emit producerAppeared(cid, producer); break;
+    case Change::kExpired: emit producerExpired(cid, producer); break;
+    case Change::kUpdated: emit producerChanged(cid, producer); break;
+    case Change::kUnchanged: emit producerUnchanged(cid, producer); break;
     default: break;
   }
 }
@@ -52,26 +54,26 @@ QConsumer::QConsumer(QNetwork& parent, const QString& name, const ModuleTypeList
   consumer_.SetSystems(systems);
 }
 
-void QConsumer::ConsumerCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Endpoint& producer)
+void QConsumer::ConsumerCallback_ProducerChanged(Change change, const QUuid& cid, const Endpoint& producer)
 {
   switch (change)
   {
-    case EndpointChange::kAppeared: emit producerAppeared(cid, producer); break;
-    case EndpointChange::kExpired: emit producerExpired(cid, producer); break;
-    case EndpointChange::kUpdated: emit producerChanged(cid, producer); break;
+    case Change::kAppeared: emit producerAppeared(cid, producer); break;
+    case Change::kExpired: emit producerExpired(cid, producer); break;
+    case Change::kUpdated: emit producerChanged(cid, producer); break;
+    case Change::kUnchanged: emit producerUnchanged(cid, producer); break;
     default: break;
   }
 }
 
-void QConsumer::ConsumerCallback_PointChanged(PointChange change, const Frame& frame, const Point& point)
+void QConsumer::ConsumerCallback_PointChanged(Change change, const Frame& frame, const Point& point)
 {
   switch (change)
   {
-    case PointChange::kNone: emit pointUnchanged(frame, point); break;
-    case PointChange::kSystemAppeared: emit systemAppeared(frame, point); break;
-    case PointChange::kGroupAppeared: emit groupAppeared(frame, point); break;
-    case PointChange::kPointAppeared: emit pointAppeared(frame, point); break;
-    case PointChange::kPointUpdated: emit pointChanged(frame, point); break;
+    case Change::kAppeared: emit pointAppeared(frame, point); break;
+    case Change::kExpired: emit pointExpired(frame, point); break;
+    case Change::kUpdated: emit pointChanged(frame, point); break;
+    case Change::kUnchanged: emit pointUnchanged(frame, point); break;
     default: break;
   }
 }
@@ -88,13 +90,14 @@ QProducer::QProducer(QNetwork& network, const QString& name, const QUuid& cid /*
   producer_.SetCallbacks(this);
 }
 
-void QProducer::ProducerCallback_ConsumerChanged(EndpointChange change, const QUuid& cid, const Endpoint& producer)
+void QProducer::ProducerCallback_ConsumerChanged(Change change, const QUuid& cid, const Endpoint& producer)
 {
   switch (change)
   {
-    case EndpointChange::kAppeared: emit consumerAppeared(cid, producer); break;
-    case EndpointChange::kExpired: emit consumerExpired(cid, producer); break;
-    case EndpointChange::kUpdated: emit consumerChanged(cid, producer); break;
+    case Change::kAppeared: emit consumerAppeared(cid, producer); break;
+    case Change::kExpired: emit consumerExpired(cid, producer); break;
+    case Change::kUpdated: emit consumerChanged(cid, producer); break;
+    case Change::kUnchanged: emit consumerUnchanged(cid, producer); break;
     default: break;
   }
 }

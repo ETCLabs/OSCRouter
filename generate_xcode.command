@@ -4,5 +4,5 @@ cd "${DIR}"
 rm -rf build
 mkdir build
 cd build
-cmake -G Xcode ..
+cmake -G Xcode -DCMAKE_OSX_ARCHITECTURES=arm64 ..
 read -n1 -r -p "Press any key to continue..." key

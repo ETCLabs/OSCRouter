@@ -14,10 +14,11 @@ public:
   Network& obj() { return network_; }
 
 signals:
+  void tick();
   void log(QtMsgType type, QString text);
 
 private slots:
-  void tick();
+  void onTick();
 
 private:
   Network network_;
@@ -39,12 +40,13 @@ signals:
   void producerAppeared(const QUuid& cid, const Discovered& producer);
   void producerExpired(const QUuid& cid, const Discovered& producer);
   void producerChanged(const QUuid& cid, const Discovered& producer);
+  void producerUnchanged(const QUuid& cid, const Discovered& producer);
   void log(QtMsgType type, QString text);
 
 private:
   Discovery discovery_;
 
-  void DiscoveryCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Discovered& producer) override;
+  void DiscoveryCallback_ProducerChanged(Change change, const QUuid& cid, const Discovered& producer) override;
   void DiscoveryCallback_Log(const LogMsg& msg) override;
 };
 
@@ -61,18 +63,18 @@ signals:
   void producerAppeared(const QUuid& cid, const Endpoint& producer);
   void producerExpired(const QUuid& cid, const Endpoint& producer);
   void producerChanged(const QUuid& cid, const Endpoint& producer);
-  void systemAppeared(const Frame& frame, const Point& point);
-  void groupAppeared(const Frame& frame, const Point& point);
+  void producerUnchanged(const QUuid& cid, const Endpoint& producer);
   void pointAppeared(const Frame& frame, const Point& point);
+  void pointExpired(const Frame& frame, const Point& point);
   void pointChanged(const Frame& frame, const Point& point);
-  void pointUnchanged(const Frame& frame, const Point& point);
+  void pointUnchanged(const Frame& frame, const Point& point);  // received a point, but only the received time changed
   void log(QtMsgType type, QString text);
 
 private:
   Consumer consumer_;
 
-  void ConsumerCallback_ProducerChanged(EndpointChange change, const QUuid& cid, const Endpoint& producer) override;
-  void ConsumerCallback_PointChanged(PointChange change, const Frame& frame, const Point& point) override;
+  void ConsumerCallback_ProducerChanged(Change change, const QUuid& cid, const Endpoint& producer) override;
+  void ConsumerCallback_PointChanged(Change change, const Frame& frame, const Point& point) override;
   void ConsumerCallback_Log(const LogMsg& msg) override;
 };
 
@@ -89,12 +91,13 @@ signals:
   void consumerAppeared(const QUuid& cid, const Endpoint& consumer);
   void consumerExpired(const QUuid& cid, const Endpoint& consumer);
   void consumerChanged(const QUuid& cid, const Endpoint& consumer);
+  void consumerUnchanged(const QUuid& cid, const Endpoint& consumer);
   void log(QtMsgType type, QString text);
 
 private:
   Producer producer_;
 
-  void ProducerCallback_ConsumerChanged(EndpointChange change, const QUuid& cid, const Endpoint& consumer) override;
+  void ProducerCallback_ConsumerChanged(Change change, const QUuid& cid, const Endpoint& consumer) override;
   void ProducerCallback_Log(const LogMsg& msg) override;
 };
 }  // namespace otp

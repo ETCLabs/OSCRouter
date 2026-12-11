@@ -208,7 +208,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 
 if(WIN32)
   add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-    COMMAND cmd /C \"\"$ENV{QTDIR}\\bin\\windeployqt\" --force --no-translations --no-opengl-sw --no-compiler-runtime \"$<TARGET_FILE:${PROJECT_NAME}>\"\"
+    COMMAND cmd /C \"\"$ENV{QTDIR}\\bin\\windeployqt\" --force --no-translations --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types qmltooling --no-system-d3d-compiler --no-system-dxc-compiler \"$<TARGET_FILE:${PROJECT_NAME}>\"\"
   )
 elseif(APPLE)
   add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD

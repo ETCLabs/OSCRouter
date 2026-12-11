@@ -165,6 +165,7 @@ bool ValidPort(Protocol protocol, unsigned short port)
     case Protocol::kMIDI: return true;
 
     case Protocol::kOTP: return (port >= otp::kMinSystemNumber && port <= otp::kMaxSystemNumber);
+    default: break;
   }
 
   return (port != 0);
@@ -184,6 +185,7 @@ unsigned char MSCCmdValue(MSCCmd cmd)
     case MSCCmd::kFader: return 0x06u;
     case MSCCmd::kMacro: return 0x07u;
     case MSCCmd::kOff: return 0x0au;
+    default: break;
   }
 
   return static_cast<unsigned char>(cmd);
@@ -218,6 +220,7 @@ QString MSCCmdName(MSCCmd cmd)
     case MSCCmd::kFader: return QLatin1String("fader");
     case MSCCmd::kMacro: return QLatin1String("macro");
     case MSCCmd::kOff: return QLatin1String("off");
+    default: break;
   }
 
   return QString::number(static_cast<int>(cmd));

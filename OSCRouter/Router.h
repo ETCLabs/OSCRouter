@@ -605,7 +605,7 @@ protected:
   sACNRecv m_sACNRecv;
   otp::SystemList m_OTPRecv;
 
-  virtual void run();
+  virtual void run() override;
   virtual void MainLoop();
   virtual void RecvsACN(sACN& sacn, EosUdpInThread::RECV_PORT_Q& recvPortQ);
   virtual void RecvArtNet(ArtNet& artnet, EosUdpInThread::RECV_PORT_Q& recvPortQ);
@@ -654,8 +654,8 @@ protected:
   virtual void LogOTP(const std::string& name, const otp::LogMsg& msg);
 
   // OSCParserClient
-  virtual void OSCParserClient_Log(const std::string& message);
-  virtual void OSCParserClient_Send(const char* buf, size_t size);
+  virtual void OSCParserClient_Log(const std::string& message) override;
+  virtual void OSCParserClient_Send(const char* buf, size_t size) override;
 
   // IStreamACNCliNotify
   void SourceDisappeared(const CID& source, uint2 universe) override;
@@ -667,12 +667,12 @@ protected:
   void UniverseBad(uint2 /*universe*/, netintid /*iface*/) override {}
 
   // OTP Consumer Callbacks
-  void ConsumerCallback_ProducerChanged(otp::EndpointChange change, const QUuid& cid, const otp::Endpoint& producer) override;
-  void ConsumerCallback_PointChanged(otp::PointChange change, const otp::Frame& frame, const otp::Point& point) override;
+  void ConsumerCallback_ProducerChanged(otp::Change change, const QUuid& cid, const otp::Endpoint& producer) override;
+  void ConsumerCallback_PointChanged(otp::Change change, const otp::Frame& frame, const otp::Point& point) override;
   void ConsumerCallback_Log(const otp::LogMsg& msg) override;
 
   // OTP Producer Callbacks
-  void ProducerCallback_ConsumerChanged(otp::EndpointChange change, const QUuid& cid, const otp::Endpoint& consumer) override;
+  void ProducerCallback_ConsumerChanged(otp::Change change, const QUuid& cid, const otp::Endpoint& consumer) override;
   void ProducerCallback_Log(const otp::LogMsg& msg) override;
 
   static bool HasProtocolOutput(const ROUTES_BY_PORT& routesByPort, Protocol protocol);

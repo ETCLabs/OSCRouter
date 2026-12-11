@@ -40,7 +40,7 @@ public:
   LogWidget(size_t maxLineCount, QWidget* parent);
 
   virtual void Log(EosLog::LOG_Q& logQ);
-  virtual QSize sizeHint() const { return QSize(400, 150); }
+  virtual QSize sizeHint() const override { return QSize(400, 150); }
 
 public slots:
   void clear();
@@ -89,10 +89,10 @@ protected:
   virtual void UpdateFont();
   virtual void UpdateVScrollBar();
   virtual void UpdateHScrollBar();
-  virtual bool event(QEvent* event);
-  virtual void resizeEvent(QResizeEvent* event);
-  virtual void paintEvent(QPaintEvent* event);
-  virtual void wheelEvent(QWheelEvent* event);
+  virtual bool event(QEvent* event) override;
+  virtual void resizeEvent(QResizeEvent* event) override;
+  virtual void paintEvent(QPaintEvent* event) override;
+  virtual void wheelEvent(QWheelEvent* event) override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

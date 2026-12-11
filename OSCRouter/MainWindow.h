@@ -84,8 +84,8 @@ protected:
   qreal m_Opacity;
   bool m_TcpBadge;
 
-  virtual void resizeEvent(QResizeEvent* event);
-  virtual void paintEvent(QPaintEvent* event);
+  virtual void resizeEvent(QResizeEvent* event) override;
+  virtual void paintEvent(QPaintEvent* event) override;
   virtual void UpdateIcon();
   virtual void SetOpacity(const qreal& opacity);
 };
@@ -112,7 +112,7 @@ class ScriptEdit : public QTextEdit
 public:
   ScriptEdit(QWidget* parent = nullptr);
 
-  QSize sizeHint() const;
+  QSize sizeHint() const override;
   void CheckForErrors();
   void SetGlobals(ScriptEdit* globals) { m_Globals = globals; }
 
@@ -271,7 +271,7 @@ class TcpWidget : public QWidget
 public:
   TcpWidget(QWidget* parent = nullptr);
 
-  QSize sizeHint() const { return QSize(1000, 1000); }
+  QSize sizeHint() const override { return QSize(1000, 1000); }
   void Clear();
   void Load(const QStringList& lines);
   void LoadConnections(const Router::CONNECTIONS& connections);
@@ -441,7 +441,7 @@ class RoutingWidget : public QWidget
 public:
   RoutingWidget(QWidget* parent = nullptr);
 
-  QSize sizeHint() const { return QSize(1000, 1000); }
+  QSize sizeHint() const override { return QSize(1000, 1000); }
   void Clear();
   void Load(const QStringList& lines);
   void LoadRoutes(const Router::ROUTES& routes, const ItemStateTable& itemStateTable);
