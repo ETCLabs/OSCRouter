@@ -3092,11 +3092,11 @@ MainWindow::MainWindow(EosPlatform* platform, QWidget* parent /*=0*/, Qt::Window
   layout->addWidget(menu, 0, 0);
 
   QMenu* file = menu->addMenu(tr("&File"));
-  file->addAction(tr("&New"), this, &MainWindow::onNewFile);
-  file->addAction(tr("&Open"), this, &MainWindow::onOpenFile);
+  file->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::onNewFile);
+  file->addAction(tr("&Open"), QKeySequence::Open, this, &MainWindow::onOpenFile);
   file->addSeparator();
-  file->addAction(tr("&Save"), this, &MainWindow::onSaveFile);
-  file->addAction(tr("Save &As..."), this, &MainWindow::onSaveAsFile);
+  file->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::onSaveFile);
+  file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::onSaveAsFile);
   file->addSeparator();
   file->addAction(tr("E&xit"), this, &MainWindow::close);
 
