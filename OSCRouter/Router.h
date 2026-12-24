@@ -220,8 +220,15 @@ public:
       , ip(Ip)
     {
     }
+    void SetLogLines(size_t first, size_t count)
+    {
+      logLine = first;
+      logLineCount = count;
+    }
     EosPacket packet;
     unsigned int ip;
+    size_t logLine = 0;  // first log line for this packet
+    size_t logLineCount = 0;
   };
   typedef std::vector<sRecvPacket> RECV_Q;
 
@@ -606,6 +613,8 @@ protected:
     otp::Producer producer;
   };
 
+  typedef std::vector<size_t> LOG_LINES;
+
   struct MuteAll
   {
     bool incoming = false;
@@ -626,6 +635,7 @@ protected:
   QElapsedTimer m_PSNEncoderTimer;
   sACNRecv m_sACNRecv;
   otp::SystemList m_OTPRecv;
+  LOG_LINES m_MatchedLogLines;  // m_PrivateLog indices, applied in UpdateLog
 
   virtual void run() override;
   virtual void MainLoop();
@@ -648,7 +658,7 @@ protected:
   virtual void AddRoutingDestinations(bool isOSC, const QString& path, const sRoutesByIp& routesByIp, DESTINATIONS_LIST& destinations);
   virtual void ProcessRecvQ(bool muteAllOutgoing, sACN& sacn, ArtNet& artnet, MIDI& midi, OTPI& otpi, OSCParser& oscBundleParser, ROUTES_BY_PORT& routesByPort,
                             DESTINATIONS_LIST& routingDestinationList, UDP_OUT_THREADS& udpOutThreads, TCP_SERVER_THREADS& tcpServerThreads, TCP_CLIENT_THREADS& tcpClientThreads, const EosAddr& addr,
-                            EosUdpInThread::RECV_Q& recvQ);
+                            EosUdpInThread::RECV_Q& recvQ, size_t logOffset);
   virtual void ProcessRecvPacket(bool muteAllOutgoing, sACN& sacn, ArtNet& artnet, MIDI& midi, OTPI& otpi, ROUTES_BY_PORT& routesByPort, DESTINATIONS_LIST& routingDestinationList,
                                  UDP_OUT_THREADS& udpOutThreads, TCP_SERVER_THREADS& tcpServerThreads, TCP_CLIENT_THREADS& tcpClientThreads, const EosAddr& addr, Protocol protocol,
                                  EosUdpInThread::sRecvPacket& recvPacket);

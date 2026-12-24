@@ -3167,10 +3167,29 @@ MainWindow::MainWindow(EosPlatform* platform, QWidget* parent /*=0*/, Qt::Window
   pal = m_LogWidget->palette();
   pal.setColor(QPalette::Window, BG_COLOR.darker(145));
   m_LogWidget->setPalette(pal);
-  logLayout->addWidget(m_LogWidget, 0, 0);
+
+  QHBoxLayout* logFilterLayout = new QHBoxLayout();
+  logFilterLayout->setSpacing(2);
+  logFilterLayout->addWidget(new QLabel(tr("Log"), logBase));
+  logFilterLayout->addSpacing(6);
+  const QList<QAction*> logFilterActions = m_LogWidget->GetFilterActions()->actions();
+  for (QAction* action : logFilterActions)
+  {
+    QToolButton* button = new QToolButton(logBase);
+    button->setDefaultAction(action);
+    button->setAutoRaise(true);
+    logFilterLayout->addWidget(button);
+  }
+  logFilterLayout->addStretch(1);
+
+  logLayout->addLayout(logFilterLayout, 0, 0);
+  logLayout->addWidget(m_LogWidget, 1, 0);
+  logLayout->setRowStretch(1, 1);
 
   log->addAction(tr("&Clear"), m_LogWidget, &LogWidget::clear);
   log->addAction(tr("&Open"), this, &MainWindow::onOpenLog);
+  log->addSeparator();
+  log->addActions(logFilterActions);
 
   QString version = QLatin1String(VER_PRODUCTNAME_STR) + QLatin1Char(' ') + QLatin1String(VER_PRODUCTVERSION_STR);
   m_Log.AddInfo(version.toUtf8().constData());
