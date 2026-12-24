@@ -2021,8 +2021,8 @@ void RoutingWidget::LoadLine(const QString& line, Router::ROUTES& routes, ItemSt
   }
   else if (items.size() == 3 && items[0].compare(QLatin1String("Mute"), Qt::CaseInsensitive) == 0)
   {
-    itemStateTable.SetMuteAllIncoming(items[0].toInt() != 0);
-    itemStateTable.SetMuteAllOutgoing(items[1].toInt() != 0);
+    itemStateTable.SetMuteAllIncoming(items[1].toInt() != 0);
+    itemStateTable.SetMuteAllOutgoing(items[2].toInt() != 0);
   }
 }
 
