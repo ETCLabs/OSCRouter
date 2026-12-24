@@ -26,8 +26,17 @@
 #include "QtInclude.h"
 #endif
 
+#ifndef EOS_LOG_H
+#include "EosLog.h"
+#endif
+
 #include <vector>
 #include <optional>
+
+////////////////////////////////////////////////////////////////////////////////
+
+// extends EosLog::EnumLogMsgType: received packet that matched a route
+constexpr EosLog::EnumLogMsgType LOG_MSG_TYPE_RECV_MATCHED = static_cast<EosLog::EnumLogMsgType>(EosLog::LOG_MSG_TYPE_SEND + 1);
 
 ////////////////////////////////////////////////////////////////////////////////
 

@@ -506,10 +506,16 @@ void EosUdpInThread::QueuePacket(const QHostAddress& host, const char* data, int
 {
   std::string logPrefix = QString("UDP IN   [%1:%2] ").arg(host.toString()).arg(m_Addr.port).toUtf8().constData();
   packetLogger.SetPrefix(logPrefix);
+  size_t logLine = m_PrivateLog.Size();
   packetLogger.PrintPacket(logParser, data, static_cast<size_t>(len));
   unsigned int ip = static_cast<unsigned int>(host.toIPv4Address());
+  sRecvPacket packet(data, len, ip);
+
+  // queue packet and its log lines together
   m_Mutex.lock();
-  m_Q.push_back(sRecvPacket(data, len, ip));
+  packet.SetLogLines(m_Log.Size() + logLine, m_PrivateLog.Size() - logLine);
+  UpdateLog();
+  m_Q.push_back(packet);
   m_Mutex.unlock();
 }
 
@@ -964,9 +970,15 @@ void EosTcpClientThread::run()
           {
             if (!m_Mute && frameSize != 0)
             {
+              size_t logLine = m_PrivateLog.Size();
               inPacketLogger.PrintPacket(logParser, frame, frameSize);
+              EosUdpInThread::sRecvPacket packet(frame, static_cast<int>(frameSize), ip);
+
+              // queue packet and its log lines together
               m_Mutex.lock();
-              m_RecvQ.push_back(EosUdpInThread::sRecvPacket(frame, static_cast<int>(frameSize), ip));
+              packet.SetLogLines(m_Log.Size() + logLine, m_PrivateLog.Size() - logLine);
+              UpdateLog();
+              m_RecvQ.push_back(packet);
               m_Mutex.unlock();
             }
 
@@ -1864,11 +1876,12 @@ void RouterThread::AddRoutingDestinations(bool isOSC, const QString& path, const
 
 void RouterThread::ProcessRecvQ(bool muteAllOutgoing, sACN& sacn, ArtNet& artnet, MIDI& midi, OTPI& otpi, OSCParser& oscBundleParser, ROUTES_BY_PORT& routesByPort,
                                 DESTINATIONS_LIST& routingDestinationList, UDP_OUT_THREADS& udpOutThreads, TCP_SERVER_THREADS& tcpServerThreads, TCP_CLIENT_THREADS& tcpClientThreads,
-                                const EosAddr& addr, EosUdpInThread::RECV_Q& recvQ)
+                                const EosAddr& addr, EosUdpInThread::RECV_Q& recvQ, size_t logOffset)
 {
   for (EosUdpInThread::RECV_Q::iterator i = recvQ.begin(); i != recvQ.end(); i++)
   {
     EosUdpInThread::sRecvPacket& recvPacket = *i;
+    recvPacket.logLine += logOffset;
 
     char* buf = recvPacket.packet.GetData();
     size_t packetSize = static_cast<size_t>(std::max(0, recvPacket.packet.GetSize()));
@@ -1881,8 +1894,19 @@ void RouterThread::ProcessRecvQ(bool muteAllOutgoing, sACN& sacn, ArtNet& artnet
       bundleHandler->Flush(bundleQ);
       if (!bundleQ.empty())
       {
+        // usually one log line per bundled message
+        bool logLinePerMessage = (recvPacket.logLineCount == bundleQ.size());
+        size_t logLine = recvPacket.logLine;
+
         for (EosUdpInThread::RECV_Q::iterator j = bundleQ.begin(); j != bundleQ.end(); j++)
+        {
+          if (logLinePerMessage)
+            j->SetLogLines(logLine++, 1);
+          else
+            j->SetLogLines(recvPacket.logLine, recvPacket.logLineCount);
+
           ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, *j);
+        }
 
         continue;
       }
@@ -1942,6 +1966,9 @@ void RouterThread::ProcessRecvPacket(bool muteAllOutgoing, sACN& sacn, ArtNet& a
 
   if (!routingDestinationList.empty())
   {
+    for (size_t i = 0; i < recvPacket.logLineCount; ++i)
+      m_MatchedLogLines.push_back(recvPacket.logLine + i);
+
     size_t argsCount = 0;
     OSCArgument* args = 0;
     if (protocol == Protocol::kOSC)
@@ -3241,11 +3268,19 @@ void RouterThread::MakeSendPath(ArtNet& artnet, const EosAddr& addr, Protocol pr
 
 void RouterThread::UpdateLog()
 {
-  m_Mutex.lock();
-  m_Log.AddLog(m_PrivateLog);
-  m_Mutex.unlock();
+  EosLog::LOG_Q logQ;
+  m_PrivateLog.Flush(logQ);
 
-  m_PrivateLog.Clear();
+  for (size_t line : m_MatchedLogLines)
+  {
+    if (line < logQ.size() && logQ[line].type == EosLog::LOG_MSG_TYPE_RECV)
+      logQ[line].type = LOG_MSG_TYPE_RECV_MATCHED;
+  }
+  m_MatchedLogLines.clear();
+
+  m_Mutex.lock();
+  m_Log.AddQ(logQ);
+  m_Mutex.unlock();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3464,6 +3499,7 @@ void RouterThread::MainLoop()
       bool running = thread->isRunning();
       thread->Mute(muteAll.incoming);
       thread->Flush(tempLogQ, recvQ);
+      size_t logOffset = m_PrivateLog.Size();
       m_PrivateLog.AddQ(tempLogQ);
       tempLogQ.clear();
 
@@ -3472,7 +3508,8 @@ void RouterThread::MainLoop()
       for (EosUdpInThread::STATE_TABLE_IDS::const_iterator idIter = ids.begin(); idIter != ids.end(); ++idIter)
         SetItemState(*idIter, state);
 
-      ProcessRecvQ(muteAll.outgoing, sacn, artnet, midi, otpi, oscBundleParser, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, thread->GetAddr(), recvQ);
+      ProcessRecvQ(muteAll.outgoing, sacn, artnet, midi, otpi, oscBundleParser, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, thread->GetAddr(), recvQ,
+                   logOffset);
 
       if (!running)
       {
@@ -3516,11 +3553,13 @@ void RouterThread::MainLoop()
       bool running = thread->isRunning();
       thread->Mute(muteAll.incoming);
       thread->Flush(tempLogQ, recvQ);
+      size_t logOffset = m_PrivateLog.Size();
       m_PrivateLog.AddQ(tempLogQ);
       tempLogQ.clear();
 
       SetItemState(thread->GetItemStateTableId(), thread->GetState());
-      ProcessRecvQ(muteAll.outgoing, sacn, artnet, midi, otpi, oscBundleParser, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, thread->GetAddr(), recvQ);
+      ProcessRecvQ(muteAll.outgoing, sacn, artnet, midi, otpi, oscBundleParser, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, thread->GetAddr(), recvQ,
+                   logOffset);
 
       if (!running)
       {
@@ -3877,6 +3916,7 @@ void RouterThread::RecvMIDI(OSCParser& oscParser, PacketLogger& packetLogger, bo
     if (message.empty() || muteAllIncoming)
       continue;
 
+    size_t logLine = m_PrivateLog.Size();
     LogMIDI(/*send*/ false, portIter->second.name, message);
 
     packetLogger.SetPrefix(QStringLiteral("MIDI IN  [%1] ").arg(portIter->second.name).toUtf8().constData());
@@ -3894,6 +3934,7 @@ void RouterThread::RecvMIDI(OSCParser& oscParser, PacketLogger& packetLogger, bo
         addr.port = static_cast<unsigned short>(portIter->first);
         packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
         EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+        packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
         delete[] oscPacket;
 
         ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -3944,8 +3985,10 @@ void RouterThread::RecvMIDI(OSCParser& oscParser, PacketLogger& packetLogger, bo
       if (oscPacket)
       {
         addr.port = static_cast<unsigned short>(portIter->first);
+        size_t mscLogLine = m_PrivateLog.Size();
         packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
         EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+        packet.SetLogLines(mscLogLine, m_PrivateLog.Size() - mscLogLine);
         delete[] oscPacket;
 
         ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4000,8 +4043,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4023,8 +4068,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4043,8 +4090,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4066,8 +4115,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4086,8 +4137,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4106,8 +4159,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
@@ -4126,8 +4181,10 @@ void RouterThread::RecvOTP(OSCParser& oscParser, PacketLogger& packetLogger, boo
           if (oscPacket)
           {
             addr.port = systemNumber;
+            size_t logLine = m_PrivateLog.Size();
             packetLogger.PrintPacket(oscParser, oscPacket, oscPacketSize);
             EosUdpInThread::sRecvPacket packet(oscPacket, static_cast<int>(oscPacketSize), /*Ip*/ 0);
+            packet.SetLogLines(logLine, m_PrivateLog.Size() - logLine);
             delete[] oscPacket;
 
             ProcessRecvPacket(muteAllOutgoing, sacn, artnet, midi, otpi, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, addr, Protocol::kOSC, packet);
