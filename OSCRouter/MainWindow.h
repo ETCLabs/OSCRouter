@@ -353,6 +353,7 @@ public:
   void Save(QTextStream& stream);
   void SaveSettings(Router::Settings& settings);
   ScriptEdit* GetScript() const { return m_Script; }
+  bool GetMIDIInPort(const QString& name, unsigned short& port);
 
 protected:
   void showEvent(QShowEvent* event) override;
@@ -449,6 +450,7 @@ public:
   void SaveRoutes(Router::ROUTES& routes, ItemStateTable& itemStateTable);
   void UpdateItemState(const ItemStateTable& itemStateTable, bool tcpBadge = false);
   void SetGlobals(ScriptEdit* globals) { m_Globals = globals; }
+  void AddRoute(const EosRouteSrc& src);
 
   static void StringToTransform(const QString& str, EosRouteDst::sTransform& transform);
   static void TransformToString(const EosRouteDst::sTransform& transform, QString& str);
@@ -604,6 +606,7 @@ private slots:
   void onSaveFile();
   void onSaveAsFile();
   void onOpenLog();
+  void onNewRoute(const QString& text);
   void onViewHelp();
   void onAboutHelp();
   void onStartClicked(bool checked);
@@ -624,6 +627,7 @@ private:
   unsigned int m_ReconnectDelay;
   QFile m_LogFile;
   QTextStream m_LogStream;
+  QTabWidget* m_Tabs;
   RoutingWidget* m_RoutingWidget;
   TcpWidget* m_TcpWidget;
   SettingsWidget* m_SettingsWidget;
