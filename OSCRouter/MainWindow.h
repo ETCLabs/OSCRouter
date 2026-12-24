@@ -519,6 +519,7 @@ private:
   {
     size_t id = 0;
     ItemStateTable::ID inItemStateTableId = ItemStateTable::sm_Invalid_Id;
+    ItemStateTable::ID muteId = ItemStateTable::sm_Invalid_Id;
     RoutingCheckBox* enable = nullptr;
     RoutingCheckBox* mute = nullptr;
     LineEdit* label = nullptr;

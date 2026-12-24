@@ -46,7 +46,6 @@ public:
 
   EnumState state = STATE_UNINITIALIZED;
   bool activity = false;
-  bool mute = false;
   bool dirty = false;
 
   static void GetStateName(EnumState state, QString& name);
@@ -68,13 +67,19 @@ public:
   virtual void Deactivate();
   virtual void Sync(ItemStateTable& other);
   virtual bool GetDirty() const { return m_Dirty; }
-  virtual ID Register(bool mute);
+  virtual ID Register();
   virtual void Update(ID id, const ItemState& other);
   virtual bool GetMuteAllIncoming() const { return m_MuteAllIncoming; }
   virtual void SetMuteAllIncoming(bool b) { m_MuteAllIncoming = b; }
   virtual bool GetMuteAllOutgoing() const { return m_MuteAllOutgoing; }
   virtual void SetMuteAllOutgoing(bool b) { m_MuteAllOutgoing = b; }
-  virtual void Mute(ID id, bool b);
+
+  // Mute has its own ID per route. Don't store it in ItemState: those entries are
+  // shared by every route with the same address, so muting one would mute them all.
+  virtual ID RegisterRouteMute(bool mute);
+  virtual void MuteRoute(ID id, bool b);
+  virtual bool IsRouteMuted(ID id) const;
+
   virtual const ItemState* GetItemState(ID id) const;
   virtual const LIST& GetList() const { return m_List; }
 
@@ -84,6 +89,7 @@ private:
   bool m_MuteAllIncoming = false;
   bool m_MuteAllOutgoing = false;
   LIST m_List;
+  std::vector<bool> m_RouteMutes;
   bool m_Dirty = false;
   bool m_MuteDirty = false;
 };

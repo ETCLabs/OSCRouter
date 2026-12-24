@@ -979,7 +979,7 @@ void TcpWidget::SaveConnections(Router::CONNECTIONS& connections, ItemStateTable
 
     if (itemStateTable)
     {
-      connection.itemStateTableId = itemStateTable->Register(/*mute*/ false);
+      connection.itemStateTableId = itemStateTable->Register();
       row.itemStateTableId = connection.itemStateTableId;
     }
     else
@@ -2085,6 +2085,7 @@ void RoutingWidget::SaveRoutes(Router::ROUTES& routes, ItemStateTable& itemState
   for (size_t i = 0; i < m_Rows.size(); i++)
   {
     Row& row = m_Rows[i];
+    row.muteId = ItemStateTable::sm_Invalid_Id;
 
     Router::sRoute route;
     route.src.protocol = row.inProtocol->GetProtocol();
@@ -2133,17 +2134,19 @@ void RoutingWidget::SaveRoutes(Router::ROUTES& routes, ItemStateTable& itemState
 
     AddrStates::const_iterator j = srcAddrStates.find(route.src.addr);
     if (j == srcAddrStates.end())
-      srcAddrStates[route.src.addr] = route.srcItemStateTableId = itemStateTable.Register(/*mute*/ false);
+      srcAddrStates[route.src.addr] = route.srcItemStateTableId = itemStateTable.Register();
     else
       route.srcItemStateTableId = j->second;
     row.inItemStateTableId = route.srcItemStateTableId;
 
     j = dstAddrStates.find(route.dst.addr);
     if (j == dstAddrStates.end())
-      dstAddrStates[route.dst.addr] = route.dstItemStateTableId = itemStateTable.Register(row.mute->isChecked());
+      dstAddrStates[route.dst.addr] = route.dstItemStateTableId = itemStateTable.Register();
     else
       route.dstItemStateTableId = j->second;
     row.outItemStateTableId = route.dstItemStateTableId;
+
+    row.muteId = route.muteId = itemStateTable.RegisterRouteMute(route.mute);
 
     routes.push_back(route);
   }
@@ -2423,7 +2426,7 @@ void RoutingWidget::onMuteRouteToggled(size_t row, bool checked)
     return;
 
   UpdateMuteState();
-  emit muteRouteToggled(m_Rows[row].outItemStateTableId, checked);
+  emit muteRouteToggled(m_Rows[row].muteId, checked);
 }
 
 void RoutingWidget::onAddRemoveClicked(size_t id)
@@ -3752,7 +3755,7 @@ void MainWindow::onMuteToggled(bool incoming, bool checked)
 
 void MainWindow::onMuteRouteToggled(size_t id, bool checked)
 {
-  m_ItemStateTable.Mute(id, checked);
+  m_ItemStateTable.MuteRoute(id, checked);
   UpdateUnsaved();
 }
 

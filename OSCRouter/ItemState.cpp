@@ -58,6 +58,7 @@ void ItemState::GetStateColor(EnumState state, QColor& color)
 void ItemStateTable::Clear()
 {
   m_List.clear();
+  m_RouteMutes.clear();
   m_Dirty = m_MuteDirty = false;
 }
 
@@ -99,18 +100,14 @@ void ItemStateTable::Sync(ItemStateTable& other)
 
   if (m_MuteDirty)
   {
-    for (size_t i = 0; i < count; i++)
-      other.m_List[i].mute = m_List[i].mute;
-
+    other.m_RouteMutes = m_RouteMutes;
     m_MuteDirty = false;
   }
 }
 
-ItemStateTable::ID ItemStateTable::Register(bool mute)
+ItemStateTable::ID ItemStateTable::Register()
 {
-  ItemState state;
-  state.mute = mute;
-  m_List.push_back(state);
+  m_List.push_back(ItemState());
   return (m_List.size() - 1);
 }
 
@@ -129,17 +126,24 @@ void ItemStateTable::Update(ID id, const ItemState& other)
   m_Dirty = true;
 }
 
-void ItemStateTable::Mute(ID id, bool b)
+ItemStateTable::ID ItemStateTable::RegisterRouteMute(bool mute)
 {
-  if (id >= m_List.size())
+  m_RouteMutes.push_back(mute);
+  return (m_RouteMutes.size() - 1);
+}
+
+void ItemStateTable::MuteRoute(ID id, bool b)
+{
+  if (id >= m_RouteMutes.size() || m_RouteMutes[id] == b)
     return;
 
-  ItemState& itemState = m_List[id];
-  if (itemState.mute == b)
-    return;
-
-  itemState.mute = b;
+  m_RouteMutes[id] = b;
   m_MuteDirty = true;
+}
+
+bool ItemStateTable::IsRouteMuted(ID id) const
+{
+  return (id < m_RouteMutes.size() && m_RouteMutes[id]);
 }
 
 const ItemState* ItemStateTable::GetItemState(ID id) const

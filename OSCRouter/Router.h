@@ -167,6 +167,7 @@ public:
     ItemStateTable::ID srcItemStateTableId = ItemStateTable::sm_Invalid_Id;
     EosRouteDst dst;
     ItemStateTable::ID dstItemStateTableId = ItemStateTable::sm_Invalid_Id;
+    ItemStateTable::ID muteId = ItemStateTable::sm_Invalid_Id;
   };
 
   struct Settings
@@ -473,6 +474,7 @@ protected:
     EosRouteDst dst;
     ItemStateTable::ID srcItemStateTableId;
     ItemStateTable::ID dstItemStateTableId;
+    ItemStateTable::ID muteId;
   };
 
   typedef std::vector<sRouteDst> ROUTE_DESTINATIONS;
