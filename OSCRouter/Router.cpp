@@ -1966,37 +1966,47 @@ void RouterThread::ProcessRecvPacket(bool muteAllOutgoing, sACN& sacn, ArtNet& a
           EosAddr::UIntToIP(recvPacket.ip, dstAddr.ip);
 
         // send UDP or TCP?
+        // tcp can be true with no tcpClients (our server, but nobody is connected). In that case the
+        // packet is dropped, it must not fall through and be sent as UDP.
         bool tcp = false;
-        EosTcpClientThread* tcpClient = nullptr;
+        std::vector<EosTcpClientThread*> tcpClients;
         if (routeDst.dst.protocol == Protocol::kOSC)
         {
           TCP_CLIENT_THREADS::const_iterator k = tcpClientThreads.find(dstAddr);
-          if (k != tcpClientThreads.end())
+          bool isClient = (k != tcpClientThreads.end());
+          bool isServer = (tcpServerThreads.find(dstAddr) != tcpServerThreads.end());
+          tcp = (isClient || isServer);
+
+          // Clients are keyed by their IP + our server's port, so a client on this machine can have the
+          // same address as the server itself. When both match, the route's destination IP decides:
+          // - explicit IP: the server, so send to all of its clients
+          // - blank IP: reply to sender (dstAddr.ip was filled in above), so send to that client only
+          if (isServer && !(isClient && routeDst.dst.addr.ip.isEmpty()))
           {
-            tcpClient = k->second;
-            tcp = true;
+            for (TCP_CLIENT_THREADS::const_iterator clientIter = tcpClientThreads.begin(); clientIter != tcpClientThreads.end(); ++clientIter)
+            {
+              if (clientIter->second->GetServerAddr() == dstAddr)
+                tcpClients.push_back(clientIter->second);
+            }
           }
-          else if (tcpServerThreads.find(dstAddr) != tcpServerThreads.end())
-            tcp = true;
+          else if (isClient)
+            tcpClients.push_back(k->second);
         }
 
         if (tcp)
         {
-          if (tcpClient)
+          // Framing is done per client in SendFramed. Non-OSC sources are forwarded as is, same as before.
+          EosPacket packet;
+          bool framed = (protocol == Protocol::kOSC);
+          if (!tcpClients.empty() && (!framed || MakeOSCPacket(artnet, addr, protocol, path, routeDst, args, argsCount, packet)))
           {
-            if (protocol == Protocol::kOSC)
+            for (EosTcpClientThread* tcpClient : tcpClients)
             {
-              EosPacket packet;
-              if (MakeOSCPacket(artnet, addr, protocol, path, routeDst, args, argsCount, packet) && tcpClient->SendFramed(packet))
+              if (framed ? tcpClient->SendFramed(packet) : tcpClient->Send(recvPacket.packet))
               {
                 SetItemActivity(routeDst.dstItemStateTableId);
                 SetItemActivity(tcpClient->GetItemStateTableId());
               }
-            }
-            else if (tcpClient->Send(recvPacket.packet))
-            {
-              SetItemActivity(routeDst.dstItemStateTableId);
-              SetItemActivity(tcpClient->GetItemStateTableId());
             }
           }
         }
@@ -3042,6 +3052,7 @@ void RouterThread::ProcessTcpConnectionQ(TCP_CLIENT_THREADS& tcpClientThreads, E
 
     EosTcpClientThread* thread = new EosTcpClientThread();
     tcpClientThreads[tcpConnection.addr] = thread;
+    thread->SetServerAddr(tcpServer.GetAddr());  // so routes to this server's address can find its clients, set before the thread starts
     thread->Start(tcpConnection.tcp, tcpConnection.addr, tcpServer.GetItemStateTableId(), tcpServer.GetFrameMode(), /*reconnectDelayMS*/ 0, mute);
   }
 }

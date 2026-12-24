@@ -342,6 +342,8 @@ public:
   virtual void Start(EosTcp* tcp, const EosAddr& addr, ItemStateTable::ID itemStateTableId, OSCStream::EnumFrameMode frameMode, unsigned int reconnectDelayMS, bool mute);
   virtual void Stop();
   const EosAddr& GetAddr() const { return m_Addr; }
+  const EosAddr& GetServerAddr() const { return m_ServerAddr; }
+  void SetServerAddr(const EosAddr& addr) { m_ServerAddr = addr; }
   ItemStateTable::ID GetItemStateTableId() const { return m_ItemStateTableId; }
   ItemState::EnumState GetState();
   virtual bool Send(const EosPacket& packet);
@@ -352,6 +354,7 @@ public:
 protected:
   EosTcp* m_AcceptedTcp;
   EosAddr m_Addr;
+  EosAddr m_ServerAddr;  // address of our TCP server that accepted this connection, or default (port 0) if we connected out
   ItemStateTable::ID m_ItemStateTableId;
   ItemState::EnumState m_State;
   OSCStream::EnumFrameMode m_FrameMode;
