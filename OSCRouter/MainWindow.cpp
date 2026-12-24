@@ -1453,6 +1453,22 @@ void SettingsWidget::onCurrentIndexChanged(int index)
   combo->setPalette(pal);
 }
 
+bool SettingsWidget::GetMIDIInPort(const QString& name, unsigned short& port)
+{
+  refreshMIDIDevices();
+
+  for (int row = 0; row < m_MIDI->rowCount(); ++row)
+  {
+    if (m_MIDI->item(row, static_cast<int>(MIDIProp::kType))->text() == tr("Input") && m_MIDI->item(row, static_cast<int>(MIDIProp::kName))->text() == name)
+    {
+      port = m_MIDI->item(row, static_cast<int>(MIDIProp::kPort))->text().toUShort();
+      return true;
+    }
+  }
+
+  return false;
+}
+
 void SettingsWidget::refreshMIDIDevices()
 {
   MIDIDeviceList devices;
@@ -2442,6 +2458,39 @@ void RoutingWidget::onAddRemoveClicked(size_t id)
   LoadRoutes(routes, itemStateTable);
 }
 
+void RoutingWidget::AddRoute(const EosRouteSrc& src)
+{
+  Router::ROUTES routes;
+  ItemStateTable itemStateTable;
+  SaveRoutes(routes, itemStateTable);
+
+  Router::sRoute route;
+  route.src = src;
+
+  // the log shows PSN as OSC and omits the multicast interface, so get these from the existing route
+  for (Router::ROUTES::const_iterator i = routes.begin(); i != routes.end(); i++)
+  {
+    if (src.protocol == Protocol::kOSC && i->src.protocol == Protocol::kPSN && i->src.addr.port == src.addr.port)
+      route.src.protocol = Protocol::kPSN;
+
+    if (!i->src.multicastInterfaceIP.isEmpty() && i->src.addr == src.addr)
+      route.src.multicastInterfaceIP = i->src.multicastInterfaceIP;
+  }
+
+  // reuse row if already added
+  size_t row = 0;
+  while (row < routes.size() && !(routes[row].src == route.src && routes[row].dst == route.dst))
+    ++row;
+
+  if (row == routes.size())
+    routes.push_back(route);
+
+  LoadRoutes(routes, itemStateTable);
+
+  m_Scroll->ensureWidgetVisible(m_Rows[row].outIP);
+  m_Rows[row].outIP->setFocus();
+}
+
 void RoutingWidget::onInProtocolChanged(size_t row, Protocol protocol)
 {
   if (row >= m_Rows.size())
@@ -3114,22 +3163,22 @@ MainWindow::MainWindow(EosPlatform* platform, QWidget* parent /*=0*/, Qt::Window
   QVBoxLayout* routingLayout = new QVBoxLayout(routingBase);
   routingLayout->setContentsMargins(4, 0, 4, 0);
 
-  QTabWidget* tabs = new QTabWidget(routingBase);
-  routingLayout->addWidget(tabs);
+  m_Tabs = new QTabWidget(routingBase);
+  routingLayout->addWidget(m_Tabs);
 
-  m_RoutingWidget = new RoutingWidget(tabs);
+  m_RoutingWidget = new RoutingWidget(m_Tabs);
   connect(m_RoutingWidget, &RoutingWidget::muteToggled, this, &MainWindow::onMuteToggled);
   connect(m_RoutingWidget, &RoutingWidget::muteRouteToggled, this, &MainWindow::onMuteRouteToggled);
   connect(m_RoutingWidget, &RoutingWidget::refreshTcpBadges, this, &MainWindow::refreshTcpBadges);
-  tabs->addTab(m_RoutingWidget, tr("Routes"));
+  m_Tabs->addTab(m_RoutingWidget, tr("Routes"));
 
-  m_TcpWidget = new TcpWidget(tabs);
+  m_TcpWidget = new TcpWidget(m_Tabs);
   connect(m_TcpWidget, &TcpWidget::refreshTcpBadges, this, &MainWindow::refreshTcpBadges);
-  tabs->addTab(m_TcpWidget, tr("TCP"));
+  m_Tabs->addTab(m_TcpWidget, tr("TCP"));
 
-  m_SettingsWidget = new SettingsWidget(m_Settings, tabs);
+  m_SettingsWidget = new SettingsWidget(m_Settings, m_Tabs);
   m_RoutingWidget->SetGlobals(m_SettingsWidget->GetScript());
-  tabs->addTab(m_SettingsWidget, tr("Settings"));
+  m_Tabs->addTab(m_SettingsWidget, tr("Settings"));
 
   QHBoxLayout* buttonLayout = new QHBoxLayout();
   buttonLayout->setAlignment(Qt::AlignRight);
@@ -3164,6 +3213,7 @@ MainWindow::MainWindow(EosPlatform* platform, QWidget* parent /*=0*/, Qt::Window
   splitter->addWidget(logBase);
 
   m_LogWidget = new LogWidget(logDepth, logBase);
+  connect(m_LogWidget, &LogWidget::newRoute, this, &MainWindow::onNewRoute);
   pal = m_LogWidget->palette();
   pal.setColor(QPalette::Window, BG_COLOR.darker(145));
   m_LogWidget->setPalette(pal);
@@ -3547,6 +3597,46 @@ void MainWindow::onOpenLog()
       m_LogStream.flush();
     QDesktopServices::openUrl(QUrl::fromLocalFile(m_LogFile.fileName()));
   }
+}
+
+void MainWindow::onNewRoute(const QString& text)
+{
+  // ex: [12:34:56] UDP IN   [192.168.1.1:8000] /some/path, 1(i)
+  QRegularExpressionMatch match = QRegularExpression(QStringLiteral("\\] (UDP|TCP|MIDI|OTP) IN +\\[(.*?)\\] ([^,]*)")).match(text);
+  if (!match.hasMatch())
+    return;
+
+  EosRouteSrc src;
+  QString type = match.captured(1);
+  QString name = match.captured(2);
+  if (type == QLatin1String("MIDI"))
+  {
+    src.protocol = Protocol::kMIDI;
+    if (!m_SettingsWidget->GetMIDIInPort(name, src.addr.port))
+    {
+      m_Log.AddWarning(tr("new route failed, MIDI input not found: %1").arg(name).toUtf8().constData());
+      return;
+    }
+  }
+  else if (type == QLatin1String("OTP"))
+  {
+    src.protocol = Protocol::kOTP;
+    src.addr.port = name.toUShort();
+  }
+  else
+  {
+    src.addr.ip = name.section(QLatin1Char(':'), 0, -2);
+    src.addr.port = name.section(QLatin1Char(':'), -1).toUShort();
+  }
+
+  // raw data has no path
+  if (match.captured(3).startsWith(QLatin1Char('/')))
+    src.path = match.captured(3);
+
+  m_Tabs->setCurrentWidget(m_RoutingWidget);
+  m_RoutingWidget->AddRoute(src);
+  refreshTcpBadges();
+  UpdateUnsaved();
 }
 
 void MainWindow::onViewHelp()
