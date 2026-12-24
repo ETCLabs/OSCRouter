@@ -1379,6 +1379,7 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
     routeDst.dst = route.dst;
     routeDst.srcItemStateTableId = route.srcItemStateTableId;
     routeDst.dstItemStateTableId = route.dstItemStateTableId;
+    routeDst.muteId = route.muteId;
     destinations.push_back(routeDst);
   }
 }
@@ -1958,7 +1959,7 @@ void RouterThread::ProcessRecvPacket(bool muteAllOutgoing, sACN& sacn, ArtNet& a
         const sRouteDst& routeDst = *j;
         SetItemActivity(routeDst.srcItemStateTableId);
 
-        if (muteAllOutgoing || IsRouteMuted(routeDst.dstItemStateTableId))
+        if (muteAllOutgoing || IsRouteMuted(routeDst.muteId))
           continue;
 
         EosAddr dstAddr(routeDst.dst.addr);
@@ -3267,8 +3268,7 @@ RouterThread::MuteAll RouterThread::GetMuteAll()
 bool RouterThread::IsRouteMuted(ItemStateTable::ID id)
 {
   m_Mutex.lock();
-  const ItemState* itemState = m_ItemStateTable.GetItemState(id);
-  bool muted = (itemState && itemState->mute);
+  bool muted = m_ItemStateTable.IsRouteMuted(id);
   m_Mutex.unlock();
 
   return muted;
