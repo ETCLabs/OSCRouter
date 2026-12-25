@@ -41,6 +41,7 @@
 #define SETTING_RECONNECT_DELAY "ReconnectDelay"
 #define SETTING_DISABLE_SYSTEM_IDLE "DisableSystemIdle"
 #define SETTING_AUTO_START "AutoStart"
+#define SETTING_WINDOW_GEOMETRY "WindowGeometry"
 #define ACTIVITY_TIMEOUT_MS 300
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3083,6 +3084,8 @@ MainWindow::MainWindow(EosPlatform* platform, QWidget* parent /*=0*/, Qt::Window
   m_DisableSystemIdle = (n != 0);
   m_Settings.setValue(SETTING_DISABLE_SYSTEM_IDLE, static_cast<int>(m_DisableSystemIdle ? 1 : 0));
 
+  restoreGeometry(m_Settings.value(SETTING_WINDOW_GEOMETRY).toByteArray());
+
   InitLogFile();
 
   QGridLayout* layout = new QGridLayout(this);
@@ -3671,6 +3674,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
   QString path;
   GetPersistentSavePath(path);
   SaveToFile(path);
+  m_Settings.setValue(SETTING_WINDOW_GEOMETRY, saveGeometry());
   QApplication::exit(0);
 }
 
