@@ -497,7 +497,8 @@ protected:
   typedef std::map<unsigned short, EosUdpInThread*> UDP_IN_THREADS;
   typedef std::map<EosAddr, EosUdpOutThread*> UDP_OUT_THREADS;
 
-  typedef std::map<EosAddr, EosTcpClientThread*> TCP_CLIENT_THREADS;
+  typedef std::multimap<EosAddr, EosTcpClientThread*> TCP_CLIENT_THREADS;
+  typedef std::pair<TCP_CLIENT_THREADS::iterator, TCP_CLIENT_THREADS::iterator> TCP_CLIENT_THREADS_RANGE;
   typedef std::map<EosAddr, EosTcpServerThread*> TCP_SERVER_THREADS;
 
   typedef std::vector<const ROUTE_DESTINATIONS*> DESTINATIONS_LIST;
