@@ -597,7 +597,6 @@ void EosUdpInThread::UpdateLog()
 
 EosUdpOutThread::EosUdpOutThread()
   : m_Run(false)
-  , m_ItemStateTableId(ItemStateTable::sm_Invalid_Id)
   , m_State(ItemState::STATE_UNINITIALIZED)
   , m_ReconnectDelay(0)
   , m_QEnabled(false)
@@ -623,7 +622,7 @@ void EosUdpOutThread::Start(const EosAddr& addr, QString multicastInterfaceIP, I
   m_MulticastInterfaceIP = multicastInterfaceIP;
   if (m_MulticastInterfaceIP.isEmpty() && QHostAddress(m_Addr.ip).isMulticast())
     m_MulticastInterfaceIP = QLatin1String("0.0.0.0");
-  m_ItemStateTableId = itemStateTableId;
+  AddItemStateTableId(itemStateTableId);
   m_ReconnectDelay = reconnectDelayMS;
   m_Run = true;
   m_QEnabled = true;  // q commands while on-demand thread is first starting
@@ -1824,7 +1823,10 @@ EosUdpOutThread* RouterThread::CreateUdpOutThread(const EosAddr& addr, QString m
       return thread;
     }
     else
+    {
+      i->second->AddItemStateTableId(itemStateTableId);
       return i->second;
+    }
   }
 
   return 0;
@@ -3468,8 +3470,8 @@ void RouterThread::MainLoop()
       tempLogQ.clear();
 
       ItemState::EnumState state = thread->GetState();
-      const EosUdpInThread::STATE_TABLE_IDS& ids = thread->GetItemStateTableIds();
-      for (EosUdpInThread::STATE_TABLE_IDS::const_iterator idIter = ids.begin(); idIter != ids.end(); ++idIter)
+      const ItemStateTable::IDS& ids = thread->GetItemStateTableIds();
+      for (ItemStateTable::IDS::const_iterator idIter = ids.begin(); idIter != ids.end(); ++idIter)
         SetItemState(*idIter, state);
 
       ProcessRecvQ(muteAll.outgoing, sacn, artnet, midi, otpi, oscBundleParser, routesByPort, routingDestinationList, udpOutThreads, tcpServerThreads, tcpClientThreads, thread->GetAddr(), recvQ);
@@ -3540,7 +3542,10 @@ void RouterThread::MainLoop()
       m_PrivateLog.AddQ(tempLogQ);
       tempLogQ.clear();
 
-      SetItemState(thread->GetItemStateTableId(), thread->GetState());
+      ItemState::EnumState state = thread->GetState();
+      const ItemStateTable::IDS& ids = thread->GetItemStateTableIds();
+      for (ItemStateTable::IDS::const_iterator idIter = ids.begin(); idIter != ids.end(); ++idIter)
+        SetItemState(*idIter, state);
 
       if (!running)
       {

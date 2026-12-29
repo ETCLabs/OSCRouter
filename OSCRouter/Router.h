@@ -237,8 +237,6 @@ public:
   };
   typedef std::vector<sRecvPortPacket> RECV_PORT_Q;
 
-  typedef std::unordered_set<ItemStateTable::ID> STATE_TABLE_IDS;
-
   EosUdpInThread();
   virtual ~EosUdpInThread();
 
@@ -246,7 +244,7 @@ public:
   virtual void Stop();
   const EosAddr& GetAddr() const { return m_Addr; }
   Protocol GetProtocol() const { return m_Protocol; }
-  const STATE_TABLE_IDS& GetItemStateTableIds() const { return m_ItemStateTableIds; }
+  const ItemStateTable::IDS& GetItemStateTableIds() const { return m_ItemStateTableIds; }
   void AddItemStateTableId(ItemStateTable::ID id) { m_ItemStateTableIds.insert(id); }
   ItemState::EnumState GetState();
   virtual void Flush(EosLog::LOG_Q& logQ, RECV_Q& recvQ);
@@ -276,7 +274,7 @@ protected:
   EosAddr m_Addr;
   QString m_MulticastInterfaceIP;
   Protocol m_Protocol = Protocol::kDefault;
-  STATE_TABLE_IDS m_ItemStateTableIds;
+  ItemStateTable::IDS m_ItemStateTableIds;
   ItemState::EnumState m_State;
   unsigned int m_ReconnectDelay;
   bool m_Run;
@@ -307,7 +305,8 @@ public:
   virtual void Start(const EosAddr& addr, QString multicastInterfaceIP, ItemStateTable::ID itemStateTableId, unsigned int reconnectDelayMS);
   virtual void Stop();
   const EosAddr& GetAddr() const { return m_Addr; }
-  ItemStateTable::ID GetItemStateTableId() const { return m_ItemStateTableId; }
+  const ItemStateTable::IDS& GetItemStateTableIds() const { return m_ItemStateTableIds; }
+  void AddItemStateTableId(ItemStateTable::ID id) { m_ItemStateTableIds.insert(id); }
   ItemState::EnumState GetState();
   virtual bool Send(const EosPacket& packet);
   virtual void Flush(EosLog::LOG_Q& logQ);
@@ -315,7 +314,7 @@ public:
 protected:
   EosAddr m_Addr;
   QString m_MulticastInterfaceIP;
-  ItemStateTable::ID m_ItemStateTableId;
+  ItemStateTable::IDS m_ItemStateTableIds;
   ItemState::EnumState m_State;
   unsigned int m_ReconnectDelay;
   bool m_Run;

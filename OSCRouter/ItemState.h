@@ -23,6 +23,7 @@
 #define ITEM_STATE_H
 
 #include <vector>
+#include <unordered_set>
 
 class QColor;
 class QString;
@@ -60,6 +61,7 @@ class ItemStateTable
 public:
   typedef size_t ID;
   typedef std::vector<ItemState> LIST;
+  typedef std::unordered_set<ID> IDS;
 
   ItemStateTable() = default;
 

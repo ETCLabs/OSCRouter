@@ -2078,10 +2078,6 @@ void RoutingWidget::SaveRoutes(Router::ROUTES& routes, ItemStateTable& itemState
   itemStateTable.SetMuteAllIncoming(m_Incoming.mute->isChecked());
   itemStateTable.SetMuteAllOutgoing(m_Outgoing.mute->isChecked());
 
-  // show state/activity per EosAddr
-  AddrStates srcAddrStates;
-  AddrStates dstAddrStates;
-
   for (size_t i = 0; i < m_Rows.size(); i++)
   {
     Row& row = m_Rows[i];
@@ -2131,18 +2127,10 @@ void RoutingWidget::SaveRoutes(Router::ROUTES& routes, ItemStateTable& itemState
     if (HasRoute(routes, route.src, route.dst))
       continue;
 
-    AddrStates::const_iterator j = srcAddrStates.find(route.src.addr);
-    if (j == srcAddrStates.end())
-      srcAddrStates[route.src.addr] = route.srcItemStateTableId = itemStateTable.Register(/*mute*/ false);
-    else
-      route.srcItemStateTableId = j->second;
+    route.srcItemStateTableId = itemStateTable.Register(/*mute*/ false);
     row.inItemStateTableId = route.srcItemStateTableId;
 
-    j = dstAddrStates.find(route.dst.addr);
-    if (j == dstAddrStates.end())
-      dstAddrStates[route.dst.addr] = route.dstItemStateTableId = itemStateTable.Register(row.mute->isChecked());
-    else
-      route.dstItemStateTableId = j->second;
+    route.dstItemStateTableId = itemStateTable.Register(row.mute->isChecked());
     row.outItemStateTableId = route.dstItemStateTableId;
 
     routes.push_back(route);
