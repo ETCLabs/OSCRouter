@@ -3773,7 +3773,8 @@ void MainWindow::refreshTcpBadges()
     {
       for (const Router::sConnection& connection : connections)
       {
-        if (connection.addr == route.dst.addr)
+        if (connection.addr == route.dst.addr ||
+            (route.src.protocol == Protocol::kOSC && route.src.addr.ip == connection.addr.ip && route.dst.addr.ip.isEmpty() && route.dst.addr.port == connection.addr.port))
         {
           ItemState badgeState;
           badgeState.state = ItemState::STATE_CONNECTED;
