@@ -18,7 +18,7 @@ We also welcome pull requests for bug fixes and feature additions.
 
 # Documentation
 
-[Eos Manual: OSC](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/23_Show_Control/08_OSC/OPEN_SOUND_CONTROL.htm)
+[Eos Manual: OSC](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm?tocpath=Show%20Control%7COpen%20Sound%20Control%20(OSC))
 
 
 # Dependencies
