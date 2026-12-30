@@ -2487,7 +2487,6 @@ void RoutingWidget::onOutProtocolChanged(size_t row, Protocol protocol)
   r.outIP->setToolTip(GetHelpText(Col::kOutIP, inProtocol, outProtocol, /*script*/ false));
   r.outPort->setToolTip(GetHelpText(Col::kOutPort, inProtocol, outProtocol, /*script*/ false));
   r.outPath->setToolTip(GetHelpText(Col::kOutPath, inProtocol, outProtocol, /*script*/ false));
-  r.outScriptText->setToolTip(GetHelpText(Col::kOutPath, inProtocol, outProtocol, /*script*/ true));
 
   if (outProtocol == Protocol::kPSN)
   {
