@@ -1178,6 +1178,16 @@ SettingsWidget::SettingsWidget(QSettings& settings, QWidget* parent /*= nullptr*
   grid->addWidget(m_LevelChangesOnly, row, 1);
   ++row;
 
+  label = new QLabel(tr("MIDI to OSC: Require Output Path"), base);
+  label->setToolTip(
+      tr("Do not send incoming MIDI to OSC unless the route sets an output path\n\n"
+         "Skips routes with a blank output path, and scripts that leave the OSC variable unchanged"));
+  grid->addWidget(label, row, 0);
+  m_MIDIRequireOutputPath = new QCheckBox(base);
+  m_MIDIRequireOutputPath->setToolTip(label->toolTip());
+  grid->addWidget(m_MIDIRequireOutputPath, row, 1);
+  ++row;
+
   grid->addWidget(new QLabel(tr("OTP Interface"), base), row, 0);
   m_OTPInterface = new QComboBox(base);
   connect(m_OTPInterface, &QComboBox::currentIndexChanged, this, &SettingsWidget::onCurrentIndexChanged);
@@ -1295,6 +1305,8 @@ void SettingsWidget::LoadLine(const QString& line, Router::Settings& settings)
       }
     }
   }
+  else if (items.size() == 2 && items[0].compare(QLatin1String("MIDIRequireOutputPath"), Qt::CaseInsensitive) == 0)
+    settings.midiRequireOutputPath = items[1].toInt() != 0;
 }
 
 void SettingsWidget::LoadSettings(const Router::Settings& settings)
@@ -1303,6 +1315,7 @@ void SettingsWidget::LoadSettings(const Router::Settings& settings)
   SetInterface(m_sACNInterface, settings.sACNIP);
   SetInterface(m_ArtNetInterface, settings.artNetIP);
   m_LevelChangesOnly->setChecked(settings.levelChangesOnly);
+  m_MIDIRequireOutputPath->setChecked(settings.midiRequireOutputPath);
   SetInterface(m_OTPInterface, settings.otpIP);
   for (size_t moduleIndex = 0; moduleIndex < m_OTPModules.size(); ++moduleIndex)
   {
@@ -1332,6 +1345,9 @@ void SettingsWidget::Save(QTextStream& stream)
   }
 
   stream << QLatin1Char('\n');
+
+  if (settings.midiRequireOutputPath)
+    stream << QLatin1String("MIDIRequireOutputPath,1\n");
 }
 
 void SettingsWidget::SaveSettings(Router::Settings& settings)
@@ -1346,6 +1362,7 @@ void SettingsWidget::SaveSettings(Router::Settings& settings)
       settings.otpModuleTypes.insert(static_cast<otp::ModuleType>(moduleIndex));
   }
   settings.levelChangesOnly = m_LevelChangesOnly->isChecked();
+  settings.midiRequireOutputPath = m_MIDIRequireOutputPath->isChecked();
   settings.script = m_Script->toPlainText();
 }
 

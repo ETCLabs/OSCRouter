@@ -395,6 +395,7 @@ private:
   QComboBox* m_sACNInterface = nullptr;
   QComboBox* m_ArtNetInterface = nullptr;
   QCheckBox* m_LevelChangesOnly = nullptr;
+  QCheckBox* m_MIDIRequireOutputPath = nullptr;
   QComboBox* m_OTPInterface = nullptr;
   std::array<QCheckBox*, static_cast<size_t>(otp::ModuleType::kCount)> m_OTPModules;
   ScriptEdit* m_Script = nullptr;

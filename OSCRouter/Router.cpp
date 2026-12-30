@@ -1378,6 +1378,7 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
     routeDst.dst = route.dst;
     routeDst.srcItemStateTableId = route.srcItemStateTableId;
     routeDst.dstItemStateTableId = route.dstItemStateTableId;
+    routeDst.requireOutputPath = (m_Settings.midiRequireOutputPath && route.src.protocol == Protocol::kMIDI && route.dst.protocol == Protocol::kOSC);
     destinations.push_back(routeDst);
   }
 }
@@ -2116,11 +2117,23 @@ bool RouterThread::MakeOSCPacket(ArtNet& artnet, const EosAddr& addr, Protocol p
       error = m_ScriptEngine->evaluate(route.dst.scriptText, &m_PrivateLog, route.label, srcPath, args, argsCount, /*universe*/ nullptr, /*universeCount*/ 0, &packet);
 
     if (error.isEmpty())
+    {
+      // script did not set an output path?
+      if (route.requireOutputPath && packet.GetDataConst() && srcPath == QString::fromUtf8(packet.GetDataConst()))
+      {
+        packet = EosPacket();
+        return false;
+      }
+
       return true;
+    }
 
     OSCParserClient_Log(error.toStdString());
     return false;
   }
+
+  if (route.requireOutputPath && route.dst.path.isEmpty())
+    return false;
 
   MakeSendPath(artnet, addr, protocol, srcPath, route.dst.path, args, argsCount, sendPath);
   if (!sendPath.isEmpty())

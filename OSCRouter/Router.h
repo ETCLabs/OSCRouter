@@ -174,6 +174,7 @@ public:
     QString sACNIP;
     QString artNetIP;
     bool levelChangesOnly = false;
+    bool midiRequireOutputPath = false;
     QString otpIP;
     otp::ModuleTypeList otpModuleTypes = {otp::ModuleType::kPos};
     QString script;
@@ -475,6 +476,7 @@ protected:
     EosRouteDst dst;
     ItemStateTable::ID srcItemStateTableId;
     ItemStateTable::ID dstItemStateTableId;
+    bool requireOutputPath = false;
   };
 
   typedef std::vector<sRouteDst> ROUTE_DESTINATIONS;
