@@ -42,6 +42,9 @@ public:
   virtual void Log(EosLog::LOG_Q& logQ);
   virtual QSize sizeHint() const override { return QSize(400, 150); }
 
+signals:
+  void newRoute(const QString& text);
+
 public slots:
   void clear();
 
@@ -83,6 +86,7 @@ protected:
   QScrollBar* m_HScrollBar;
   bool m_ForwardingWheelEvent;
   bool m_AutoScroll;
+  const sLine* m_HoverLine;  // received line under the mouse
 
   virtual size_t GetNumLines() const;
   virtual void GetContentsRect(QRect& r) const;
