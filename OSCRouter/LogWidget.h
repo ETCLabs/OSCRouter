@@ -30,6 +30,12 @@
 #include "EosLog.h"
 #endif
 
+#ifndef NETWORK_UTILS_H
+#include "NetworkUtils.h"
+#endif
+
+#include <deque>
+
 ////////////////////////////////////////////////////////////////////////////////
 
 class LogWidget : public QWidget
@@ -40,6 +46,7 @@ public:
   LogWidget(size_t maxLineCount, QWidget* parent);
 
   virtual void Log(EosLog::LOG_Q& logQ);
+  QActionGroup* GetFilterActions() const { return m_FilterActions; }
   virtual QSize sizeHint() const override { return QSize(400, 150); }
 
 public slots:
@@ -50,17 +57,28 @@ private slots:
   void onHScrollChanged(int value);
   void scrollToTop();
   void scrollToBottom();
+  void onFilterTriggered(QAction* action);
 
 protected:
   void contextMenuEvent(QContextMenuEvent* event) override;
 
+  enum class Filter
+  {
+    kAll,
+    kInput,
+    kOutput,
+    kMatch
+  };
+
   struct sLine
   {
+    EosLog::EnumLogMsgType type = EosLog::LOG_MSG_TYPE_INFO;
     QString text;
     QColor color;
   };
 
   typedef std::vector<sLine> RING_BUFFER;
+  typedef std::deque<size_t> FILTERED_LINES;
 
   struct sRingBufferIndex
   {
@@ -77,6 +95,9 @@ protected:
 
   RING_BUFFER m_Lines;
   sRingBufferIndex m_Index;
+  FILTERED_LINES m_FilteredLines;  // m_Lines indices, oldest first
+  Filter m_Filter;
+  QActionGroup* m_FilterActions;
   int m_LineHeight;
   int m_LineWidth;
   QScrollBar* m_VScrollBar;
@@ -84,6 +105,8 @@ protected:
   bool m_ForwardingWheelEvent;
   bool m_AutoScroll;
 
+  void AddFilterAction(const QString& text, const QString& toolTip, Filter filter);
+  bool PassesFilter(const sLine& line) const;
   virtual size_t GetNumLines() const;
   virtual void GetContentsRect(QRect& r) const;
   virtual void UpdateFont();

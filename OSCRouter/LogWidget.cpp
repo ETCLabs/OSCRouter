@@ -29,12 +29,20 @@
 
 LogWidget::LogWidget(size_t maxLineCount, QWidget* parent)
   : QWidget(parent)
+  , m_Filter(Filter::kAll)
   , m_LineHeight(0)
   , m_LineWidth(0)
   , m_ForwardingWheelEvent(false)
   , m_AutoScroll(true)
 {
   m_Lines.resize(maxLineCount + 1);
+
+  m_FilterActions = new QActionGroup(this);
+  connect(m_FilterActions, &QActionGroup::triggered, this, &LogWidget::onFilterTriggered);
+  AddFilterAction(tr("All"), tr("Show all log messages"), Filter::kAll);
+  AddFilterAction(tr("Input"), tr("Only show received packets"), Filter::kInput);
+  AddFilterAction(tr("Output"), tr("Only show sent packets"), Filter::kOutput);
+  AddFilterAction(tr("Match"), tr("Only show received packets that matched a route, and sent packets"), Filter::kMatch);
 
   QPalette pal(palette());
   pal.setColor(QPalette::Base, DARK_BG_COLOR);
@@ -53,12 +61,39 @@ LogWidget::LogWidget(size_t maxLineCount, QWidget* parent)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+void LogWidget::AddFilterAction(const QString& text, const QString& toolTip, Filter filter)
+{
+  QAction* action = m_FilterActions->addAction(text);
+  action->setToolTip(toolTip);
+  action->setCheckable(true);
+  action->setChecked(filter == m_Filter);
+  action->setData(static_cast<int>(filter));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+bool LogWidget::PassesFilter(const sLine& line) const
+{
+  switch (m_Filter)
+  {
+    case Filter::kInput: return (line.type == EosLog::LOG_MSG_TYPE_RECV || line.type == LOG_MSG_TYPE_RECV_MATCHED);
+    case Filter::kOutput: return (line.type == EosLog::LOG_MSG_TYPE_SEND);
+    case Filter::kMatch: return (line.type == LOG_MSG_TYPE_RECV_MATCHED || line.type == EosLog::LOG_MSG_TYPE_SEND);  // only routes send
+    default: break;
+  }
+
+  return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 void LogWidget::clear()
 {
   size_t prevNumLines = GetNumLines();
   int prevLineWidth = m_LineWidth;
 
   m_Index = sRingBufferIndex();
+  m_FilteredLines.clear();
   m_LineWidth = 0;
 
   if (GetNumLines() != prevNumLines)
@@ -84,6 +119,7 @@ void LogWidget::Log(EosLog::LOG_Q& logQ)
     const EosLog::sLogMsg& msg = *i;
 
     sLine& line = m_Lines[m_Index.tail];
+    line.type = msg.type;
 
     if (msg.text.c_str())
     {
@@ -94,7 +130,8 @@ void LogWidget::Log(EosLog::LOG_Q& logQ)
         case EosLog::LOG_MSG_TYPE_DEBUG: line.color = MUTED_COLOR; break;
         case EosLog::LOG_MSG_TYPE_WARNING: line.color = WARNING_COLOR; break;
         case EosLog::LOG_MSG_TYPE_ERROR: line.color = ERROR_COLOR; break;
-        case EosLog::LOG_MSG_TYPE_RECV: line.color = RECV_COLOR; break;
+        case EosLog::LOG_MSG_TYPE_RECV:
+        case LOG_MSG_TYPE_RECV_MATCHED: line.color = RECV_COLOR; break;
         case EosLog::LOG_MSG_TYPE_SEND: line.color = SEND_COLOR; break;
         default: line.color = palette().color(QPalette::Text).darker(125); break;
       }
@@ -102,11 +139,18 @@ void LogWidget::Log(EosLog::LOG_Q& logQ)
     else
       line.text.clear();
 
+    if (PassesFilter(line))
+      m_FilteredLines.push_back(m_Index.tail);
+
     if (++m_Index.tail >= m_Lines.size())
       m_Index.tail = 0;
 
     if (m_Index.tail == m_Index.head)
     {
+      // buffer full, drop oldest line
+      if (!m_FilteredLines.empty() && m_FilteredLines.front() == m_Index.head)
+        m_FilteredLines.pop_front();
+
       m_Index.head = (m_Index.tail + 1);
       if (m_Index.head >= m_Lines.size())
         m_Index.head = 0;
@@ -123,11 +167,7 @@ void LogWidget::Log(EosLog::LOG_Q& logQ)
 
 size_t LogWidget::GetNumLines() const
 {
-  if (m_Index.tail > m_Index.head)
-    return (m_Index.tail - m_Index.head);
-  else if (m_Index.tail < m_Index.head)
-    return (m_Lines.size() - 1);
-  return 0;
+  return m_FilteredLines.size();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -236,7 +276,7 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
   int maxLineWidth = 0;
   QRect bounds;
 
-  size_t index = m_Index.head;
+  size_t index = 0;
 
   if (m_VScrollBar->isEnabled())
   {
@@ -245,7 +285,7 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
     {
       size_t offset = static_cast<size_t>(scrollOffset);
       if (offset < lineCount)
-        index = ((index + offset) % m_Lines.size());
+        index = offset;
     }
   }
 
@@ -256,9 +296,9 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
   GetContentsRect(r);
   painter.setClipRect(r);
 
-  while (index != m_Index.tail)
+  for (; index < lineCount; ++index)
   {
-    const sLine& line = m_Lines[index];
+    const sLine& line = m_Lines[m_FilteredLines[index]];
     QRect textRect(x, y, width() - x, m_LineHeight);
     if (y > bottom)
       break;
@@ -269,9 +309,6 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
 
     if (bounds.width() > maxLineWidth)
       maxLineWidth = bounds.width();
-
-    if (++index >= m_Lines.size())
-      index = 0;
   }
 
   if (m_LineWidth < maxLineWidth)
@@ -310,7 +347,33 @@ void LogWidget::contextMenuEvent(QContextMenuEvent* event)
   if (!m_VScrollBar->isEnabled() || m_VScrollBar->value() == m_VScrollBar->maximum())
     bottomAction->setEnabled(false);
 
+  menu.addSeparator();
+  menu.addActions(m_FilterActions->actions());
+
   menu.exec(event->globalPos());
+}
+
+void LogWidget::onFilterTriggered(QAction* action)
+{
+  Filter filter = static_cast<Filter>(action->data().toInt());
+  if (m_Filter == filter)
+    return;
+
+  m_Filter = filter;
+
+  m_FilteredLines.clear();
+  for (size_t i = m_Index.head; i != m_Index.tail; i = ((i + 1) % m_Lines.size()))
+  {
+    if (PassesFilter(m_Lines[i]))
+      m_FilteredLines.push_back(i);
+  }
+
+  // show most recent lines
+  m_LineWidth = 0;
+  m_HScrollBar->setValue(0);
+  UpdateVScrollBar();
+  UpdateHScrollBar();
+  scrollToBottom();
 }
 
 void LogWidget::scrollToTop()
