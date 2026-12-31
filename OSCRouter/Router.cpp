@@ -58,6 +58,17 @@ bool FuzzyCompare(const QVector3D& a, const QVector3D& b)
 {
   return FuzzyCompare(a.x(), b.x()) && FuzzyCompare(a.y(), b.y()) && FuzzyCompare(a.z(), b.z());
 }
+
+constexpr qint64 DNS_REFRESH_MS = 60000;
+constexpr qint64 DNS_RETRY_MS = 10000;
+
+// packets are never received from the broadcast address, so routes from a name match nothing until it is resolved
+const QString UNRESOLVED_SRC_IP = QStringLiteral("255.255.255.255");
+
+QString HostKey(const QString& name)
+{
+  return name.trimmed().toLower();
+}
 }  // namespace
 
 uint16_t Router::GetDefaultPSNPort()
@@ -1282,11 +1293,23 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
         thread->Start(tcpConnection.addr, tcpConnection.itemStateTableId, tcpConnection.frameMode, m_ReconnectDelay);
       }
     }
-    else if (QHostAddress(tcpConnection.addr.ip).toIPv4Address() != 0 && tcpClientThreads.find(tcpConnection.addr) == tcpClientThreads.end())
+    else
     {
-      EosTcpClientThread* thread = new EosTcpClientThread();
-      tcpClientThreads.insert(std::make_pair(tcpConnection.addr, thread));
-      thread->Start(tcpConnection.addr, tcpConnection.itemStateTableId, tcpConnection.frameMode, m_ReconnectDelay, mute);
+      EosAddr addr(tcpConnection.addr);
+      QStringList ips = GetHostIPs(addr.ip);
+      if (ips.isEmpty())
+      {
+        SetItemState(tcpConnection.itemStateTableId, ItemState::STATE_CONNECTING);  // waiting for DNS
+        continue;
+      }
+
+      addr.ip = ips.front();
+      if (QHostAddress(addr.ip).toIPv4Address() != 0 && tcpClientThreads.find(addr) == tcpClientThreads.end())
+      {
+        EosTcpClientThread* thread = new EosTcpClientThread();
+        tcpClientThreads.insert(std::make_pair(addr, thread));
+        thread->Start(addr, tcpConnection.itemStateTableId, tcpConnection.frameMode, m_ReconnectDelay, mute);
+      }
     }
   }
 
@@ -1294,7 +1317,8 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
   std::unordered_set<unsigned short> globalUDPInPorts;
 
   QHostAddress localHost(QHostAddress::LocalHost);
-  for (Router::ROUTES::const_iterator i = m_Routes.begin(); i != m_Routes.end(); i++)
+  Router::ROUTES resolvedRoutes = GetResolvedRoutes();
+  for (Router::ROUTES::const_iterator i = resolvedRoutes.begin(); i != resolvedRoutes.end(); i++)
   {
     Router::sRoute route(*i);
     if (!route.enable)
@@ -1331,7 +1355,10 @@ void RouterThread::BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& rou
       {
         EosUdpInThread* thread = new EosUdpInThread();
         udpInThreads[route.src.addr.port] = thread;
-        thread->Start(route.src.addr, route.src.multicastInterfaceIP, route.src.protocol, route.srcItemStateTableId, m_ReconnectDelay, mute, m_Settings.levelChangesOnly);
+        EosAddr inAddr(route.src.addr);
+        if (inAddr.ip == UNRESOLVED_SRC_IP)
+          inAddr.ip.clear();
+        thread->Start(inAddr, route.src.multicastInterfaceIP, route.src.protocol, route.srcItemStateTableId, m_ReconnectDelay, mute, m_Settings.levelChangesOnly);
       }
       else
         threadIter->second->AddItemStateTableId(route.srcItemStateTableId);
@@ -1465,6 +1492,214 @@ void RouterThread::DestroyArtNet(ArtNet& artnet)
     artnet_destroy(artnet.server);
     artnet.server = nullptr;
   }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void RouterThread::BuildHosts()
+{
+  m_Hosts.clear();
+
+  auto add = [this](const QString& ip) {
+    if (EosAddr::IsHostName(ip))
+      m_Hosts[HostKey(ip)];
+  };
+
+  for (const Router::sConnection& connection : m_TcpConnections)
+  {
+    if (!connection.server)
+      add(connection.addr.ip);
+  }
+
+  for (const Router::sRoute& route : m_Routes)
+  {
+    if (!route.enable)
+      continue;
+
+    if (HasIP(route.src.protocol))
+      add(route.src.addr.ip);
+
+    // other protocols don't send to the destination IP
+    if (route.dst.protocol == Protocol::kOSC || route.dst.protocol == Protocol::kPSN)
+      add(route.dst.addr.ip);
+  }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+bool RouterThread::UpdateHosts(UDP_OUT_THREADS& udpOutThreads, TCP_CLIENT_THREADS& tcpClientThreads)
+{
+  if (m_Hosts.empty())
+    return false;
+
+  std::vector<std::pair<QString, QHostInfo>> results;
+  m_HostLookups->mutex.lock();
+  m_HostLookups->results.swap(results);
+  m_HostLookups->mutex.unlock();
+
+  bool changed = false;
+
+  for (const std::pair<QString, QHostInfo>& result : results)
+  {
+    const QString& name = result.first;
+    HOSTS::iterator hostIter = m_Hosts.find(name);
+    if (hostIter == m_Hosts.end())
+      continue;
+
+    Host& host = hostIter->second;
+    host.pending = false;
+    host.timer.start();
+
+    QStringList ips;
+    for (const QHostAddress& addr : result.second.addresses())
+    {
+      if (addr.protocol() == QAbstractSocket::IPv4Protocol && !ips.contains(addr.toString()))
+        ips.push_back(addr.toString());
+    }
+
+    if (ips.isEmpty())
+    {
+      // keep using the last known address, if any
+      if (!host.failed)
+      {
+        QString reason = (result.second.error() == QHostInfo::NoError) ? QStringLiteral("no IPv4 address") : result.second.errorString();
+        QString action = host.ips.isEmpty() ? QStringLiteral("will keep trying") : QStringLiteral("still using %1").arg(host.ips.front());
+        m_PrivateLog.AddWarning(QStringLiteral("dns lookup of %1 failed: %2, %3").arg(name, reason, action).toUtf8().constData());
+      }
+      host.failed = true;
+      continue;
+    }
+
+    host.failed = false;
+
+    // DNS servers can return addresses in a different order each time, so keep sending to the current one while it is valid
+    if (!host.ips.isEmpty() && ips.contains(host.ips.front()))
+      ips.move(ips.indexOf(host.ips.front()), 0);
+    std::sort(ips.begin() + 1, ips.end());
+
+    if (ips == host.ips)
+      continue;
+
+    m_PrivateLog.AddInfo(QStringLiteral("dns lookup of %1: %2").arg(name, ips.join(QStringLiteral(", "))).toUtf8().constData());
+
+    if (!host.ips.isEmpty() && host.ips.front() != ips.front())
+      StopHostThreads(name, host.ips.front(), udpOutThreads, tcpClientThreads);
+
+    host.ips = ips;
+    changed = true;
+  }
+
+  for (HOSTS::iterator i = m_Hosts.begin(); i != m_Hosts.end(); ++i)
+  {
+    Host& host = i->second;
+    if (!host.pending && (!host.timer.isValid() || host.timer.elapsed() >= (host.failed ? DNS_RETRY_MS : DNS_REFRESH_MS)))
+    {
+      host.pending = true;
+      LookupHost(i->first);
+    }
+  }
+
+  return changed;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void RouterThread::LookupHost(const QString& name)
+{
+  // lookups can take several seconds, so they run in the background and don't refer to this thread
+  std::shared_ptr<HostLookups> lookups = m_HostLookups;
+  QHostInfo::lookupHost(name, qApp, [lookups, name](const QHostInfo& info) {
+    QMutexLocker locker(&lookups->mutex);
+    lookups->results.push_back(std::make_pair(name, info));
+  });
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void RouterThread::StopHostThreads(const QString& name, const QString& ip, UDP_OUT_THREADS& udpOutThreads, TCP_CLIENT_THREADS& tcpClientThreads)
+{
+  // if anything else still uses the old address, its thread is created again when routes are rebuilt
+  EosLog::LOG_Q logQ;
+
+  for (UDP_OUT_THREADS::iterator i = udpOutThreads.begin(); i != udpOutThreads.end();)
+  {
+    if (i->first.ip == ip)
+    {
+      i->second->Stop();
+      i->second->Flush(logQ);
+      m_PrivateLog.AddQ(logQ);
+      logQ.clear();
+      delete i->second;
+      i = udpOutThreads.erase(i);
+    }
+    else
+      ++i;
+  }
+
+  for (const Router::sConnection& connection : m_TcpConnections)
+  {
+    if (connection.server || HostKey(connection.addr.ip) != name)
+      continue;
+
+    TCP_CLIENT_THREADS_RANGE range = tcpClientThreads.equal_range(EosAddr(ip, connection.addr.port));
+    for (TCP_CLIENT_THREADS::iterator i = range.first; i != range.second;)
+    {
+      if (i->second->GetServerAddr().port == 0)  // not a connection accepted by one of our TCP servers
+      {
+        EosUdpInThread::RECV_Q recvQ;
+        i->second->Stop();
+        i->second->Flush(logQ, recvQ);
+        m_PrivateLog.AddQ(logQ);
+        logQ.clear();
+        delete i->second;
+        i = tcpClientThreads.erase(i);
+      }
+      else
+        ++i;
+    }
+  }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+QStringList RouterThread::GetHostIPs(const QString& ip) const
+{
+  if (m_Hosts.empty() || !EosAddr::IsHostName(ip))
+    return QStringList(ip);
+
+  HOSTS::const_iterator i = m_Hosts.find(HostKey(ip));
+  return (i == m_Hosts.end()) ? QStringList(ip) : i->second.ips;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+Router::ROUTES RouterThread::GetResolvedRoutes() const
+{
+  Router::ROUTES routes;
+  routes.reserve(m_Routes.size());
+
+  for (const Router::sRoute& route : m_Routes)
+  {
+    Router::sRoute resolved(route);
+
+    // if not resolved yet, the name is kept and nothing is sent to it
+    QStringList dstIPs = GetHostIPs(route.dst.addr.ip);
+    if (!dstIPs.isEmpty())
+      resolved.dst.addr.ip = dstIPs.front();
+
+    // a name can have several addresses, and packets could come from any of them
+    QStringList srcIPs = GetHostIPs(route.src.addr.ip);
+    if (srcIPs.isEmpty())
+      srcIPs.push_back(UNRESOLVED_SRC_IP);
+
+    for (const QString& srcIP : srcIPs)
+    {
+      resolved.src.addr.ip = srcIP;
+      routes.push_back(resolved);
+    }
+  }
+
+  return routes;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1817,6 +2052,12 @@ EosUdpOutThread* RouterThread::CreateUdpOutThread(const EosAddr& addr, QString m
     UDP_OUT_THREADS::iterator i = udpOutThreads.find(addr);
     if (i == udpOutThreads.end())
     {
+      if (EosAddr::IsHostName(addr.ip))
+      {
+        SetItemState(itemStateTableId, ItemState::STATE_CONNECTING);  // waiting for DNS
+        return 0;
+      }
+
       EosUdpOutThread* thread = new EosUdpOutThread();
       udpOutThreads[addr] = thread;
       thread->Start(addr, multicastInterfaceIP, itemStateTableId, m_ReconnectDelay);
@@ -3382,6 +3623,7 @@ void RouterThread::MainLoop()
   oscBundleParser.SetRoot(new OSCBundleMethod());
   PacketLogger packetLogger(EosLog::LOG_MSG_TYPE_RECV, m_PrivateLog);
 
+  BuildHosts();
   BuildRoutes(routesByPort, routesBysACNUniverse, routesByArtNetUniverse, routesByMIDI, routesByOTP, udpInThreads, udpOutThreads, tcpClientThreads, tcpServerThreads);
 
   sACN sacn;
@@ -3421,6 +3663,18 @@ void RouterThread::MainLoop()
   while (m_Run)
   {
     MuteAll muteAll = GetMuteAll();
+
+    // DNS
+    if (UpdateHosts(udpOutThreads, tcpClientThreads))
+    {
+      // existing threads are kept, and any that are missing are created
+      routesByPort.clear();
+      routesBysACNUniverse.clear();
+      routesByArtNetUniverse.clear();
+      routesByMIDI.clear();
+      routesByOTP.clear();
+      BuildRoutes(routesByPort, routesBysACNUniverse, routesByArtNetUniverse, routesByMIDI, routesByOTP, udpInThreads, udpOutThreads, tcpClientThreads, tcpServerThreads);
+    }
 
     // sACN input
     RecvsACN(sacn, dmxRecvQ);

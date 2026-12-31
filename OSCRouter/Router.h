@@ -609,6 +609,24 @@ protected:
     otp::Producer producer;
   };
 
+  // a DNS name used by a route or TCP client
+  struct Host
+  {
+    QStringList ips;  // IPv4 addresses, the first is the one we send to
+    bool pending = false;
+    bool failed = false;
+    QElapsedTimer timer;  // since the last lookup finished
+  };
+
+  typedef std::map<QString, Host> HOSTS;
+
+  // shared with lookups, which can finish after this thread is gone
+  struct HostLookups
+  {
+    QMutex mutex;
+    std::vector<std::pair<QString, QHostInfo>> results;
+  };
+
   struct MuteAll
   {
     bool incoming = false;
@@ -629,6 +647,8 @@ protected:
   QElapsedTimer m_PSNEncoderTimer;
   sACNRecv m_sACNRecv;
   otp::SystemList m_OTPRecv;
+  HOSTS m_Hosts;
+  std::shared_ptr<HostLookups> m_HostLookups = std::make_shared<HostLookups>();
 
   virtual void run() override;
   virtual void MainLoop();
@@ -640,6 +660,12 @@ protected:
                        DESTINATIONS_LIST& routingDestinationList, UDP_OUT_THREADS& udpOutThreads, TCP_SERVER_THREADS& tcpServerThreads, TCP_CLIENT_THREADS& tcpClientThreads);
   virtual void BuildRoutes(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routesBysACNUniverse, ROUTES_BY_PORT& routesByArtNetUniverse, ROUTES_BY_PORT& routesByMIDI, ROUTES_BY_PORT& routesByOTP,
                            UDP_IN_THREADS& udpInThreads, UDP_OUT_THREADS& udpOutThreads, TCP_CLIENT_THREADS& tcpClientThreads, TCP_SERVER_THREADS& tcpServerThreads);
+  virtual void BuildHosts();
+  virtual bool UpdateHosts(UDP_OUT_THREADS& udpOutThreads, TCP_CLIENT_THREADS& tcpClientThreads);
+  virtual void LookupHost(const QString& name);
+  virtual void StopHostThreads(const QString& name, const QString& ip, UDP_OUT_THREADS& udpOutThreads, TCP_CLIENT_THREADS& tcpClientThreads);
+  virtual QStringList GetHostIPs(const QString& ip) const;
+  virtual Router::ROUTES GetResolvedRoutes() const;
   virtual void BuildsACN(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routesBysACNUniverse, ROUTES_BY_PORT& routesByArtNetUniverse, ROUTES_BY_PORT& routesByMIDI, ROUTES_BY_PORT& routesByOTP,
                          sACN& sacn);
   virtual void BuildArtNet(ROUTES_BY_PORT& routesByPort, ROUTES_BY_PORT& routesBysACNUniverse, ROUTES_BY_PORT& routesByArtNetUniverse, ROUTES_BY_PORT& routesByMIDI, ROUTES_BY_PORT& routesByOTP,

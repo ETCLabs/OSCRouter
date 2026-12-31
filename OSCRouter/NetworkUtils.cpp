@@ -157,6 +157,16 @@ void EosAddr::UIntToIP(unsigned int n, QString& ip)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+bool EosAddr::IsHostName(const QString& ip)
+{
+  // requires a letter, and only characters used in names, so other text that isn't an IP address (such as "*") is not looked up
+  static const QRegularExpression name(QStringLiteral("^(?=.*\\p{L})[\\p{L}\\p{N}_-]+(\\.[\\p{L}\\p{N}_-]+)*\\.?$"));
+  QString text = ip.trimmed();
+  return name.match(text).hasMatch() && QHostAddress(text).isNull();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 bool ValidPort(Protocol protocol, unsigned short port)
 {
   switch (protocol)

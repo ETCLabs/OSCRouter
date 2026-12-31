@@ -848,7 +848,7 @@ void TcpWidget::AddRow(size_t id, bool remove, const Router::sConnection& connec
   AddCol(col++, row.framing, row.framing->sizeHint().width());
 
   row.ip = new LineEdit(m_Cols->widget(col));
-  row.ip->setToolTip(tr("Server: local network interface for TCP server to run on\n\nClient: IP address of TCP server to connect to"));
+  row.ip->setToolTip(tr("Server: local network interface for TCP server to run on\n\nClient: IP address or DNS name of TCP server to connect to"));
   row.ip->setText(connection.addr.ip);
   connect(row.ip, &LineEdit::editingFinished, this, &TcpWidget::refreshTcpBadges);
   int fh = row.ip->sizeHint().height();
@@ -2600,7 +2600,7 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
       else
       {
         text =
-            tr("Only route packets received from this specific IP address\n"
+            tr("Only route packets received from this specific IP address or DNS name\n"
                "\n"
                "Leave blank to route packets received from any IP address\n"
                "\n"
@@ -2731,7 +2731,7 @@ QString RoutingWidget::GetHelpText(Col col, Protocol inProtocol, Protocol outPro
       else
       {
         text =
-            tr("Route received packets to this IP address\n"
+            tr("Route received packets to this IP address or DNS name\n"
                "\n"
                "Leave blank to route packets to the same IP address they were sent from\n"
                "\n"
