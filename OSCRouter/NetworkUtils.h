@@ -72,6 +72,7 @@ struct EosAddr
 
   static unsigned int IPToUInt(const QString& ip);
   static void UIntToIP(unsigned int n, QString& ip);
+  static bool IsHostName(const QString& ip);
 
   QString ip;
   unsigned short port;
