@@ -21,6 +21,30 @@
 #include "EosPlatform_Mac.h"
 #include "EosPlatform_Mac_Bridge.h"
 
+#include <sys/resource.h>
+#include <sys/select.h>
+
+////////////////////////////////////////////////////////////////////////////////
+
+// macOS defaults to 256 open files per process, which a long list of routes can exceed (each routing thread uses several).
+// Stop at FD_SETSIZE, because the sockets use select(), which cannot handle file descriptors beyond that.
+static void RaiseOpenFileLimit()
+{
+  rlimit limit;
+  if (getrlimit(RLIMIT_NOFILE, &limit) != 0)
+    return;
+
+  rlim_t target = FD_SETSIZE;
+  if (limit.rlim_max < target)
+    target = limit.rlim_max;
+
+  if (limit.rlim_cur < target)
+  {
+    limit.rlim_cur = target;
+    setrlimit(RLIMIT_NOFILE, &limit);  // on failure, continue with the existing limit
+  }
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 EosPlatform_Mac::EosPlatform_Mac()
@@ -40,6 +64,8 @@ EosPlatform_Mac::~EosPlatform_Mac()
 
 bool EosPlatform_Mac::Initialize(std::string &error)
 {
+  RaiseOpenFileLimit();
+
   if (m_Platform == 0)
   {
     m_Platform = Bridge_CreatePlatform(error);
